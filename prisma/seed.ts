@@ -226,6 +226,21 @@ async function main() {
     metadata: {
       requestedAmount: approvedLoan.requestedAmount,
       decisionPayloadHash: approvedSig.decisionPayloadHash,
+      previousState: {
+        status: LoanStatus.PENDING,
+        requestedAmount: approvedLoan.requestedAmount,
+        termMonths: approvedLoan.termMonths,
+        purpose: approvedLoan.purpose,
+      },
+      updatedState: {
+        status: approvedLoan.status,
+        requestedAmount: approvedLoan.requestedAmount,
+        termMonths: approvedLoan.termMonths,
+        purpose: approvedLoan.purpose,
+        decidedById: approvedLoan.decidedById ?? "",
+        decidedAt: approvedLoan.decidedAt?.toISOString() ?? "",
+        decisionNotes: approvedLoan.decisionNotes ?? "",
+      },
     },
   });
 
@@ -250,6 +265,21 @@ async function main() {
     metadata: {
       requestedAmount: rejectedLoan.requestedAmount,
       decisionPayloadHash: rejectedSig.decisionPayloadHash,
+      previousState: {
+        status: LoanStatus.PENDING,
+        requestedAmount: rejectedLoan.requestedAmount,
+        termMonths: rejectedLoan.termMonths,
+        purpose: rejectedLoan.purpose,
+      },
+      updatedState: {
+        status: rejectedLoan.status,
+        requestedAmount: rejectedLoan.requestedAmount,
+        termMonths: rejectedLoan.termMonths,
+        purpose: rejectedLoan.purpose,
+        decidedById: rejectedLoan.decidedById ?? "",
+        decidedAt: rejectedLoan.decidedAt?.toISOString() ?? "",
+        decisionNotes: rejectedLoan.decisionNotes ?? "",
+      },
     },
   });
 

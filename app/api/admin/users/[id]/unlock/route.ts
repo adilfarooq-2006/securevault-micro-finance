@@ -26,7 +26,13 @@ export async function POST(
 
   const target = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, email: true, role: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      failedLoginCount: true,
+      lockedUntil: true,
+    },
   });
 
   if (!target) {
@@ -53,6 +59,14 @@ export async function POST(
     metadata: {
       unlockedEmail: target.email,
       ipAddress: guard.ipAddress,
+      previousState: {
+        failedLoginCount: target.failedLoginCount,
+        lockedUntil: target.lockedUntil?.toISOString() ?? null,
+      },
+      updatedState: {
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
     },
   });
 

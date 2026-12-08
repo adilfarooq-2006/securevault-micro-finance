@@ -89,6 +89,39 @@ function prettyMetadata(rawJson: string): string {
   }
 }
 
+function extractStateDiff(rawJson: string): Array<{
+  key: string;
+  previous: unknown;
+  updated: unknown;
+  changed: boolean;
+}> | null {
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      previousState?: Record<string, unknown> | null;
+      updatedState?: Record<string, unknown> | null;
+    };
+    if (!parsed.previousState || !parsed.updatedState) return null;
+    const keys = Array.from(
+      new Set([
+        ...Object.keys(parsed.previousState),
+        ...Object.keys(parsed.updatedState),
+      ])
+    );
+    return keys.map((key) => {
+      const previous = parsed.previousState?.[key] ?? null;
+      const updated = parsed.updatedState?.[key] ?? null;
+      return {
+        key,
+        previous,
+        updated,
+        changed: String(previous ?? "") !== String(updated ?? ""),
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
 type Tab = "loans" | "logs" | "customers";
 
 function formatPkr(val: number | string) {
@@ -748,6 +781,62 @@ export function AuditorPortal() {
                 </code>
               </div>
             </div>
+
+            {(() => {
+              const diffRows = extractStateDiff(inspectedLog.metadataJson);
+              if (!diffRows || diffRows.length === 0) return null;
+              const isTamper = inspectedLog.action === "TAMPER_ALERT";
+              return (
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-slate-700 block">
+                    State Comparison (Previous State → Updated State)
+                  </span>
+                  <div className="rounded-xl border border-slate-200 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2">Field</th>
+                          <th className="px-3 py-2">Previous State</th>
+                          <th className="px-3 py-2">Updated State</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {diffRows.map((row) => (
+                          <tr
+                            key={row.key}
+                            className={
+                              row.changed
+                                ? isTamper
+                                  ? "bg-rose-50/70"
+                                  : "bg-amber-50/40"
+                                : ""
+                            }
+                          >
+                            <td className="px-3 py-2 font-mono text-slate-700">
+                              {row.key}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-slate-500 break-all">
+                              {row.previous === null ? "null" : String(row.previous)}
+                            </td>
+                            <td
+                              className={`px-3 py-2 font-mono break-all ${
+                                row.changed
+                                  ? isTamper
+                                    ? "font-semibold text-rose-700"
+                                    : "font-medium text-emerald-700"
+                                  : "text-slate-600"
+                              }`}
+                            >
+                              {row.updated === null ? "null" : String(row.updated)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="space-y-1.5">
               <span className="text-xs font-medium text-slate-700 block">

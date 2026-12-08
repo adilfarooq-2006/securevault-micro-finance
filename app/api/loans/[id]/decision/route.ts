@@ -112,6 +112,21 @@ export async function POST(
             termMonths: saved.termMonths,
             decisionPayloadHash,
             ipAddress: guard.ipAddress,
+            previousState: {
+              status: existing.status,
+              requestedAmount: existing.requestedAmount,
+              termMonths: existing.termMonths,
+              purpose: existing.purpose,
+            },
+            updatedState: {
+              status: saved.status,
+              requestedAmount: saved.requestedAmount,
+              termMonths: saved.termMonths,
+              purpose: saved.purpose,
+              decidedById: saved.decidedById ?? "",
+              decidedAt: saved.decidedAt?.toISOString() ?? "",
+              decisionNotes: saved.decisionNotes ?? "",
+            },
           },
         },
         tx

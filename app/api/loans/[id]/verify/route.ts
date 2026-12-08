@@ -70,6 +70,63 @@ export async function GET(
   const verifiedAt = new Date().toISOString();
 
   if (!result.valid) {
+    // Reconstruct the authentic signed snapshot recorded at decision time
+    const decisionLog = await prisma.auditLog.findFirst({
+      where: {
+        targetType: "LoanApplication",
+        targetId: loan.id,
+        action: { in: ["LOAN_APPROVED", "LOAN_REJECTED"] },
+      },
+      orderBy: { id: "asc" },
+      select: { metadataJson: true },
+    });
+
+    let previousState: Record<string, unknown> | null = null;
+    if (decisionLog) {
+      try {
+        const parsedMeta = JSON.parse(decisionLog.metadataJson) as {
+          updatedState?: Record<string, unknown>;
+        };
+        if (parsedMeta.updatedState) {
+          previousState = parsedMeta.updatedState;
+        }
+      } catch {
+        previousState = null;
+      }
+    }
+
+    const currentState: Record<string, unknown> = {
+      status: loan.status,
+      requestedAmount: loan.requestedAmount,
+      termMonths: loan.termMonths,
+      purpose: loan.purpose,
+      decidedById: loan.decidedById ?? "",
+      decidedAt: loan.decidedAt?.toISOString() ?? "",
+      decisionNotes: loan.decisionNotes ?? "",
+    };
+
+    const changedFields: Array<{
+      field: string;
+      previous: unknown;
+      current: unknown;
+    }> = [];
+
+    if (previousState) {
+      const keys = new Set([
+        ...Object.keys(previousState),
+        ...Object.keys(currentState),
+      ]);
+      for (const field of keys) {
+        if (String(previousState[field] ?? "") !== String(currentState[field] ?? "")) {
+          changedFields.push({
+            field,
+            previous: previousState[field] ?? null,
+            current: currentState[field] ?? null,
+          });
+        }
+      }
+    }
+
     await appendAuditLog({
       actorId: guard.user.id,
       actorRole: guard.user.role,
@@ -80,6 +137,9 @@ export async function GET(
         reason: "TAMPERING_DETECTED",
         storedHash: result.storedHash,
         recomputedHash: result.recomputedHash,
+        previousState,
+        updatedState: currentState,
+        changedFields,
         ipAddress: guard.ipAddress,
       },
     });
@@ -92,6 +152,9 @@ export async function GET(
       algorithm: { hash: "SHA-256", signature: "Ed25519" },
       publicKeyFingerprint,
       canonicalPayload,
+      previousState,
+      currentState,
+      changedFields,
       storedHash: result.storedHash,
       recomputedHash: result.recomputedHash,
       hashMatch,

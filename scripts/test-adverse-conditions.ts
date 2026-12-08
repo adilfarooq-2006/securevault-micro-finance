@@ -278,6 +278,16 @@ async function main() {
   const tamperedVerifyBody = await tamperedVerifyRes.json();
   assert.equal(tamperedVerifyBody.valid, false);
   assert.equal(tamperedVerifyBody.reason, "TAMPERING_DETECTED");
+  assert.ok(
+    Array.isArray(tamperedVerifyBody.changedFields) &&
+      tamperedVerifyBody.changedFields.some(
+        (d: { field: string; previous: unknown; current: unknown }) =>
+          d.field === "requestedAmount" &&
+          d.previous === 50000 &&
+          d.current === 500000
+      ),
+    "Tamper verification must report previous (50000) vs current (500000) field diff"
+  );
 
   // Restore original amount and re-verify
   psqlQuery(

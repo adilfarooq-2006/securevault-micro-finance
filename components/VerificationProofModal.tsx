@@ -3,6 +3,12 @@
 import { CheckCircle2, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 
+export interface FieldChangeDiff {
+  field: string;
+  previous: unknown;
+  current: unknown;
+}
+
 export interface LoanVerificationProof {
   loanId: string;
   customerName?: string;
@@ -13,6 +19,9 @@ export interface LoanVerificationProof {
   algorithm?: { hash: string; signature: string };
   publicKeyFingerprint?: string;
   canonicalPayload?: Record<string, unknown>;
+  previousState?: Record<string, unknown> | null;
+  currentState?: Record<string, unknown> | null;
+  changedFields?: FieldChangeDiff[];
   storedHash?: string | null;
   recomputedHash?: string;
   hashMatch?: boolean;
@@ -75,6 +84,46 @@ export function VerificationProofModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Tampering Diff: Original Signed State vs Current Database State */}
+        {!proof.valid && proof.changedFields && proof.changedFields.length > 0 && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-rose-900">
+                Detected Field Tampering (Signed Snapshot → Current DB)
+              </span>
+              <StatusBadge variant="danger">
+                {proof.changedFields.length} field(s) altered
+              </StatusBadge>
+            </div>
+            <div className="rounded-lg border border-rose-200 bg-white overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-rose-100 bg-rose-50/50 text-rose-700">
+                  <tr>
+                    <th className="px-3 py-2">Field</th>
+                    <th className="px-3 py-2">Previous (Signed)</th>
+                    <th className="px-3 py-2">Updated (Current DB)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rose-100">
+                  {proof.changedFields.map((diff) => (
+                    <tr key={diff.field}>
+                      <td className="px-3 py-2 font-mono font-medium text-slate-800">
+                        {diff.field}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-emerald-700">
+                        {String(diff.previous ?? "—")}
+                      </td>
+                      <td className="px-3 py-2 font-mono font-semibold text-rose-700">
+                        {String(diff.current ?? "—")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Step 1: Canonical Payload from Live DB Row */}
         {proof.canonicalPayload && (

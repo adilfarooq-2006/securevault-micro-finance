@@ -224,10 +224,26 @@ export async function PATCH(
       );
     }
 
+    const previousState = {
+      cnicLast4: profile.cnicLast4,
+      cnicCipherPrefix: profile.cnicCiphertext.slice(0, 18),
+      incomeCipherPrefix: profile.monthlyIncomeCiphertext.slice(0, 18),
+      bankCipherPrefix: profile.bankAccountCiphertext.slice(0, 18),
+      repaymentCipherPrefix: profile.repaymentHistoryCiphertext.slice(0, 18),
+    };
+
     const updated = await prisma.customerProfile.update({
       where: { id: profile.id },
       data,
     });
+
+    const updatedState = {
+      cnicLast4: updated.cnicLast4,
+      cnicCipherPrefix: updated.cnicCiphertext.slice(0, 18),
+      incomeCipherPrefix: updated.monthlyIncomeCiphertext.slice(0, 18),
+      bankCipherPrefix: updated.bankAccountCiphertext.slice(0, 18),
+      repaymentCipherPrefix: updated.repaymentHistoryCiphertext.slice(0, 18),
+    };
 
     await appendAuditLog({
       actorId: guard.user.id,
@@ -238,6 +254,8 @@ export async function PATCH(
       metadata: {
         fieldsUpdated: updatedFields,
         reencryptedWithFreshIv: true,
+        previousState,
+        updatedState,
         ipAddress: guard.ipAddress,
       },
     });
