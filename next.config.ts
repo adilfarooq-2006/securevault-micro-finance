@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
+  serverExternalPackages: ["argon2", "@prisma/client"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

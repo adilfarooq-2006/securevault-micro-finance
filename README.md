@@ -38,7 +38,7 @@ To avoid merge conflicts and remote coordination bottlenecks, all work is strict
 ## **3.1 Tech Stack & Packaging**
 
 * **Framework:** Next.js (App Router) with TypeScript (strict mode)  
-* **Database & ORM:** PostgreSQL 16 \+ Prisma ORM (parameterized queries prevent SQL injection by default)  
+* **Database & ORM:** PostgreSQL 17 \+ Prisma ORM (parameterized queries prevent SQL injection by default)  
 * **Styling:** Tailwind CSS (clean, high-contrast operational dashboard)  
 * **Cryptography Libraries:**  
   * `argon2` — OWASP-recommended Argon2id password hashing  

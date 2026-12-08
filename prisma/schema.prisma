@@ -1,0 +1,115 @@
+// SecureVault Micro-Finance — Prisma Schema (PostgreSQL 17)
+// All sensitive customer PII and TOTP seeds are stored strictly as AES-256-GCM
+// ciphertexts (v1:<iv>:<tag>:<ct>). Keys live exclusively outside the database.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  LOAN_OFFICER
+  AUDITOR
+  IT_OPS
+}
+
+enum LoanStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id                  String   @id @default(uuid()) @db.Uuid
+  email               String   @unique
+  fullName            String
+  passwordHash        String   // PHC-formatted Argon2id hash
+  role                Role
+  mfaEnabled          Boolean  @default(false)
+  mfaSecretEnc        String?  // Confirmed AES-256-GCM encrypted TOTP seed
+  mfaPendingSecretEnc String?  // Pending enrollment seed until first valid 6-digit code
+  failedLoginCount    Int      @default(0)
+  lockedUntil         DateTime? @db.Timestamptz(3)
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  sessions        Session[]
+  customerProfile CustomerProfile?
+  decidedLoans    LoanApplication[] @relation("LoanDecider")
+  auditLogs       AuditLog[]        @relation("AuditActor")
+}
+
+model Session {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  tokenHash   String    @unique // SHA-256 digest of raw 32-byte opaque session token
+  ipAddress   String
+  userAgent   String
+  mfaVerified Boolean   @default(false)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model CustomerProfile {
+  id                         String   @id @default(uuid()) @db.Uuid
+  userId                     String   @unique @db.Uuid
+  cnicCiphertext             String   // AES-256-GCM: v1:<iv>:<tag>:<ct>
+  cnicLast4                  String   // Masked lookup suffix for Auditor usability
+  monthlyIncomeCiphertext    String   // AES-256-GCM encrypted
+  bankAccountCiphertext      String   // AES-256-GCM encrypted
+  repaymentHistoryCiphertext String   // AES-256-GCM encrypted JSON summary
+  updatedAt                  DateTime @updatedAt @db.Timestamptz(3)
+
+  user  User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  loans LoanApplication[]
+}
+
+model LoanApplication {
+  id                  String     @id @default(uuid()) @db.Uuid
+  customerProfileId   String     @db.Uuid
+  requestedAmount     Int
+  termMonths          Int
+  purpose             String
+  status              LoanStatus @default(PENDING)
+  decidedById         String?    @db.Uuid
+  decidedAt           DateTime?  @db.Timestamptz(3)
+  decisionNotes       String?
+  decisionPayloadHash String?    // SHA-256 of canonical decision JSON
+  decisionSignature   String?    // Base64 Ed25519 signature over decisionPayloadHash
+  createdAt           DateTime   @default(now()) @db.Timestamptz(3)
+
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  decidedBy       User?           @relation("LoanDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([customerProfileId])
+  @@index([status])
+}
+
+model AuditLog {
+  id             BigInt   @id @default(autoincrement())
+  actorId        String?  @db.Uuid
+  actorRole      String
+  action         String
+  targetType     String
+  targetId       String
+  metadataJson   String
+  prevLogHash    String   // SHA-256 of previous AuditLog row ("GENESIS" for row 1)
+  currentLogHash String   // SHA-256 of canonical row tuple including prevLogHash
+  signature      String   // Base64 Ed25519 signature over currentLogHash
+  timestamp      DateTime @db.Timestamptz(3)
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([timestamp])
+}
