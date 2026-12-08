@@ -9,6 +9,12 @@ import {
   X,
 } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { FieldError, fieldInputClass } from "@/components/FieldError";
+import {
+  extractFieldErrors,
+  unmaskCustomerSchema,
+  type FieldErrors,
+} from "@/lib/validation";
 import {
   VerificationProofModal,
   type LoanVerificationProof,
@@ -159,6 +165,7 @@ export function AuditorPortal() {
     null
   );
   const [unmaskReason, setUnmaskReason] = useState("");
+  const [unmaskErrors, setUnmaskErrors] = useState<FieldErrors>({});
   const [unmasking, setUnmasking] = useState(false);
 
   const loadAll = useCallback(async (action?: string) => {
@@ -276,17 +283,29 @@ export function AuditorPortal() {
   async function handleUnmaskSubmit(e: FormEvent) {
     e.preventDefault();
     if (!unmaskTarget) return;
-    setUnmasking(true);
     setError(null);
+
+    const parsed = unmaskCustomerSchema.safeParse({ reason: unmaskReason });
+    if (!parsed.success) {
+      setUnmaskErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setUnmaskErrors({});
+    setUnmasking(true);
     try {
       const res = await fetch(`/api/customers/${unmaskTarget.id}/unmask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: unmaskReason }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Unable to unmask record.");
+        if (data.fieldErrors) {
+          setUnmaskErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Unable to unmask record.");
+        }
         return;
       }
       setCustomers((prev) =>
@@ -642,6 +661,7 @@ export function AuditorPortal() {
                         onClick={() => {
                           setUnmaskTarget(c);
                           setUnmaskReason("");
+                          setUnmaskErrors({});
                         }}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                       >
@@ -663,6 +683,7 @@ export function AuditorPortal() {
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 px-4">
           <form
             onSubmit={handleUnmaskSubmit}
+            noValidate
             className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-lg space-y-4"
           >
             <div className="flex items-start justify-between">
@@ -690,13 +711,18 @@ export function AuditorPortal() {
               </label>
               <textarea
                 rows={3}
-                required
-                minLength={10}
                 value={unmaskReason}
-                onChange={(e) => setUnmaskReason(e.target.value)}
+                onChange={(e) => {
+                  setUnmaskReason(e.target.value);
+                  setUnmaskErrors({});
+                }}
                 placeholder="e.g. Quarterly regulatory spot-check on approved loan #..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                className={fieldInputClass(
+                  Boolean(unmaskErrors.reason),
+                  "px-3 py-2"
+                )}
               />
+              <FieldError message={unmaskErrors.reason} />
             </div>
 
             <div className="flex justify-end gap-2">
@@ -709,7 +735,7 @@ export function AuditorPortal() {
               </button>
               <button
                 type="submit"
-                disabled={unmasking || unmaskReason.trim().length < 10}
+                disabled={unmasking}
                 className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
               >
                 {unmasking ? "Logging & unmasking..." : "Confirm & view"}

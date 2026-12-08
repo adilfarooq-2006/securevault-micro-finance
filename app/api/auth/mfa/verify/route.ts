@@ -1,14 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ROLE_HOME, requireApiSession } from "@/lib/rbac";
 import { decryptField } from "@/lib/crypto";
 import { verifyTotpCode } from "@/lib/mfa";
 import { appendAuditLog } from "@/lib/audit";
-
-const verifySchema = z.object({
-  code: z.string().trim().min(6, "Enter the 6-digit code").max(10),
-});
+import { extractFieldErrors, mfaVerifySchema } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
   const guard = await requireApiSession(request, { requireMfa: false });
@@ -16,12 +12,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const parsed = verifySchema.safeParse(body);
+    const parsed = mfaVerifySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         {
           error: "VALIDATION_ERROR",
           message: parsed.error.issues[0]?.message ?? "Enter a 6-digit code.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );
@@ -76,6 +73,9 @@ export async function POST(request: NextRequest) {
         {
           error: "INVALID_TOTP",
           message: "Incorrect or expired 6-digit code. Please try again.",
+          fieldErrors: {
+            code: "Incorrect or expired 6-digit code. Please try again.",
+          },
         },
         { status: 401 }
       );

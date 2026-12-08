@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Role } from "@/generated/prisma/client";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { encryptField, extractCnicLast4 } from "@/lib/crypto";
@@ -11,30 +10,7 @@ import {
 } from "@/lib/session";
 import { appendAuditLog } from "@/lib/audit";
 import { ROLE_HOME } from "@/lib/rbac";
-
-const registerSchema = z.object({
-  fullName: z.string().trim().min(2, "Full name is required").max(100),
-  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
-  password: z
-    .string()
-    .min(10, "Password must be at least 10 characters")
-    .max(128),
-  cnic: z
-    .string()
-    .trim()
-    .min(5, "Enter a valid CNIC / National ID")
-    .max(30),
-  monthlyIncome: z.coerce
-    .number()
-    .int()
-    .min(1000, "Enter monthly income in PKR")
-    .max(100000000),
-  bankAccount: z
-    .string()
-    .trim()
-    .min(8, "Enter a valid bank account or IBAN")
-    .max(40),
-});
+import { extractFieldErrors, registerSchema } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
   try {
@@ -45,6 +21,7 @@ export async function POST(request: NextRequest) {
         {
           error: "VALIDATION_ERROR",
           message: parsed.error.issues[0]?.message ?? "Invalid input.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );
@@ -59,6 +36,9 @@ export async function POST(request: NextRequest) {
         {
           error: "EMAIL_EXISTS",
           message: "An account with this email already exists.",
+          fieldErrors: {
+            email: "An account with this email already exists.",
+          },
         },
         { status: 409 }
       );

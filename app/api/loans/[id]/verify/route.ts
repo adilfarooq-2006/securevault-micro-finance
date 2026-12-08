@@ -9,9 +9,7 @@ import {
   verifyLoanDecision,
 } from "@/lib/integrity";
 import { appendAuditLog } from "@/lib/audit";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { uuidSchema } from "@/lib/validation";
 
 export async function GET(
   request: NextRequest,
@@ -23,7 +21,7 @@ export async function GET(
   if (!guard.ok) return guard.response;
 
   const { id } = await ctx.params;
-  if (!UUID_REGEX.test(id)) {
+  if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json(
       { error: "INVALID_ID", message: "Invalid loan identifier." },
       { status: 400 }

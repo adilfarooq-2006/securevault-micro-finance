@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Eye, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { FieldError, fieldInputClass } from "@/components/FieldError";
+import {
+  extractFieldErrors,
+  loanDecisionSchema,
+  type FieldErrors,
+} from "@/lib/validation";
 import {
   VerificationProofModal,
   type LoanVerificationProof,
@@ -58,6 +64,7 @@ export function OfficerPortal() {
   // Decision modal
   const [activeLoan, setActiveLoan] = useState<OfficerLoan | null>(null);
   const [decisionNotes, setDecisionNotes] = useState("");
+  const [decisionErrors, setDecisionErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
   // Per-loan verify results
@@ -123,18 +130,30 @@ export function OfficerPortal() {
 
   async function handleDecide(status: "APPROVED" | "REJECTED") {
     if (!activeLoan) return;
-    setSubmitting(true);
     setError(null);
     setToast(null);
+
+    const parsed = loanDecisionSchema.safeParse({ status, decisionNotes });
+    if (!parsed.success) {
+      setDecisionErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setDecisionErrors({});
+    setSubmitting(true);
     try {
       const res = await fetch(`/api/loans/${activeLoan.id}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, decisionNotes }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Unable to save decision.");
+        if (data.fieldErrors) {
+          setDecisionErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Unable to save decision.");
+        }
         return;
       }
       setActiveLoan(null);
@@ -354,6 +373,7 @@ export function OfficerPortal() {
                           onClick={() => {
                             setActiveLoan(loan);
                             setDecisionNotes("");
+                            setDecisionErrors({});
                           }}
                           className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800 cursor-pointer"
                         >
@@ -464,10 +484,17 @@ export function OfficerPortal() {
               <textarea
                 rows={3}
                 value={decisionNotes}
-                onChange={(e) => setDecisionNotes(e.target.value)}
+                onChange={(e) => {
+                  setDecisionNotes(e.target.value);
+                  setDecisionErrors({});
+                }}
                 placeholder="Brief underwriting rationale..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                className={fieldInputClass(
+                  Boolean(decisionErrors.decisionNotes),
+                  "px-3 py-2"
+                )}
               />
+              <FieldError message={decisionErrors.decisionNotes} />
             </div>
 
             <div className="mt-5 flex justify-end gap-2">

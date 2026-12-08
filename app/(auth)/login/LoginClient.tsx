@@ -3,6 +3,13 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Lock, ShieldCheck } from "lucide-react";
+import { FieldError, fieldInputClass } from "@/components/FieldError";
+import {
+  extractFieldErrors,
+  loginSchema,
+  registerSchema,
+  type FieldErrors,
+} from "@/lib/validation";
 
 type Mode = "login" | "register";
 
@@ -15,6 +22,7 @@ export function LoginClient({
   const [mode, setMode] = useState<Mode>("login");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   // Sign-in fields
   const [email, setEmail] = useState("");
@@ -26,19 +34,40 @@ export function LoginClient({
   const [monthlyIncome, setMonthlyIncome] = useState("");
   const [bankAccount, setBankAccount] = useState("");
 
+  function clearFieldError(name: string) {
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  }
+
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    const parsed = loginSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      setFieldErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setFieldErrors({});
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Unable to sign in.");
+        if (data.fieldErrors) {
+          setFieldErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Unable to sign in.");
+        }
         return;
       }
       router.push(data.redirectTo || "/");
@@ -53,23 +82,35 @@ export function LoginClient({
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    const parsed = registerSchema.safeParse({
+      fullName,
+      email,
+      password,
+      cnic,
+      monthlyIncome,
+      bankAccount,
+    });
+    if (!parsed.success) {
+      setFieldErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setFieldErrors({});
     setLoading(true);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName,
-          email,
-          password,
-          cnic,
-          monthlyIncome: Number(monthlyIncome),
-          bankAccount,
-        }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Unable to create account.");
+        if (data.fieldErrors) {
+          setFieldErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Unable to create account.");
+        }
         return;
       }
       router.push(data.redirectTo || "/customer");
@@ -116,6 +157,7 @@ export function LoginClient({
               onClick={() => {
                 setMode("login");
                 setError(null);
+                setFieldErrors({});
               }}
               className={`rounded-md py-1.5 font-medium transition cursor-pointer ${
                 mode === "login"
@@ -130,6 +172,7 @@ export function LoginClient({
               onClick={() => {
                 setMode("register");
                 setError(null);
+                setFieldErrors({});
               }}
               className={`rounded-md py-1.5 font-medium transition cursor-pointer ${
                 mode === "register"
@@ -148,7 +191,7 @@ export function LoginClient({
           )}
 
           {mode === "login" ? (
-            <form onSubmit={handleLogin} className="space-y-4">
+            <form onSubmit={handleLogin} noValidate className="space-y-4">
               <div>
                 <label
                   htmlFor="login-email"
@@ -159,13 +202,19 @@ export function LoginClient({
                 <input
                   id="login-email"
                   type="email"
-                  required
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError("email");
+                  }}
                   placeholder="name@securevault.local"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.email),
+                    "px-3.5 py-2.5"
+                  )}
                 />
+                <FieldError message={fieldErrors.email} />
               </div>
 
               <div>
@@ -178,13 +227,19 @@ export function LoginClient({
                 <input
                   id="login-password"
                   type="password"
-                  required
                   autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearFieldError("password");
+                  }}
                   placeholder="Enter your password"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.password),
+                    "px-3.5 py-2.5"
+                  )}
                 />
+                <FieldError message={fieldErrors.password} />
               </div>
 
               <button
@@ -196,7 +251,7 @@ export function LoginClient({
               </button>
             </form>
           ) : (
-            <form onSubmit={handleRegister} className="space-y-3.5">
+            <form onSubmit={handleRegister} noValidate className="space-y-3.5">
               <div>
                 <label
                   htmlFor="reg-name"
@@ -207,12 +262,18 @@ export function LoginClient({
                 <input
                   id="reg-name"
                   type="text"
-                  required
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    clearFieldError("fullName");
+                  }}
                   placeholder="e.g. Sara Ahmed"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.fullName),
+                    "px-3.5 py-2"
+                  )}
                 />
+                <FieldError message={fieldErrors.fullName} />
               </div>
 
               <div>
@@ -225,12 +286,18 @@ export function LoginClient({
                 <input
                   id="reg-email"
                   type="email"
-                  required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError("email");
+                  }}
                   placeholder="you@example.com"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.email),
+                    "px-3.5 py-2"
+                  )}
                 />
+                <FieldError message={fieldErrors.email} />
               </div>
 
               <div>
@@ -243,13 +310,18 @@ export function LoginClient({
                 <input
                   id="reg-password"
                   type="password"
-                  required
-                  minLength={10}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearFieldError("password");
+                  }}
                   placeholder="Choose a strong password"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.password),
+                    "px-3.5 py-2"
+                  )}
                 />
+                <FieldError message={fieldErrors.password} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -263,12 +335,18 @@ export function LoginClient({
                   <input
                     id="reg-cnic"
                     type="text"
-                    required
                     value={cnic}
-                    onChange={(e) => setCnic(e.target.value)}
+                    onChange={(e) => {
+                      setCnic(e.target.value);
+                      clearFieldError("cnic");
+                    }}
                     placeholder="35202-1234567-1"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                    className={fieldInputClass(
+                      Boolean(fieldErrors.cnic),
+                      "px-3 py-2"
+                    )}
                   />
+                  <FieldError message={fieldErrors.cnic} />
                 </div>
                 <div>
                   <label
@@ -280,13 +358,18 @@ export function LoginClient({
                   <input
                     id="reg-income"
                     type="number"
-                    required
-                    min={1000}
                     value={monthlyIncome}
-                    onChange={(e) => setMonthlyIncome(e.target.value)}
+                    onChange={(e) => {
+                      setMonthlyIncome(e.target.value);
+                      clearFieldError("monthlyIncome");
+                    }}
                     placeholder="75000"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                    className={fieldInputClass(
+                      Boolean(fieldErrors.monthlyIncome),
+                      "px-3 py-2"
+                    )}
                   />
+                  <FieldError message={fieldErrors.monthlyIncome} />
                 </div>
               </div>
 
@@ -300,12 +383,18 @@ export function LoginClient({
                 <input
                   id="reg-bank"
                   type="text"
-                  required
                   value={bankAccount}
-                  onChange={(e) => setBankAccount(e.target.value)}
+                  onChange={(e) => {
+                    setBankAccount(e.target.value);
+                    clearFieldError("bankAccount");
+                  }}
                   placeholder="PK36SCBL0000001123456702"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(fieldErrors.bankAccount),
+                    "px-3.5 py-2"
+                  )}
                 />
+                <FieldError message={fieldErrors.bankAccount} />
               </div>
 
               <button

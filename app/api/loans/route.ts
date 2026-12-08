@@ -1,28 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LoanStatus, Role } from "@/generated/prisma/client";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import { verifyLoanDecision } from "@/lib/integrity";
 import { appendAuditLog } from "@/lib/audit";
-
-const createLoanSchema = z.object({
-  requestedAmount: z.coerce
-    .number()
-    .int()
-    .min(5000, "Minimum loan amount is PKR 5,000")
-    .max(1000000, "Maximum micro-loan amount is PKR 1,000,000"),
-  termMonths: z.coerce
-    .number()
-    .int()
-    .min(3, "Minimum repayment term is 3 months")
-    .max(60, "Maximum repayment term is 60 months"),
-  purpose: z
-    .string()
-    .trim()
-    .min(5, "Briefly describe the loan purpose")
-    .max(240),
-});
+import { createLoanSchema, extractFieldErrors } from "@/lib/validation";
 
 export async function GET(request: NextRequest) {
   const guard = await requireApiSession(request, {
@@ -94,6 +76,7 @@ export async function POST(request: NextRequest) {
         {
           error: "VALIDATION_ERROR",
           message: parsed.error.issues[0]?.message ?? "Invalid loan request.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );

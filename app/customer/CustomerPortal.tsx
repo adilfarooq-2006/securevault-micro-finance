@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Lock, Plus, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { FieldError, fieldInputClass } from "@/components/FieldError";
+import {
+  createLoanSchema,
+  extractFieldErrors,
+  profileFormSchema,
+  type FieldErrors,
+} from "@/lib/validation";
 
 interface CustomerLoan {
   id: string;
@@ -53,6 +60,7 @@ export function CustomerPortal({
   const [requestedAmount, setRequestedAmount] = useState("");
   const [termMonths, setTermMonths] = useState("12");
   const [purpose, setPurpose] = useState("");
+  const [loanErrors, setLoanErrors] = useState<FieldErrors>({});
   const [applying, setApplying] = useState(false);
   const [loanToast, setLoanToast] = useState<string | null>(null);
 
@@ -61,8 +69,27 @@ export function CustomerPortal({
   const [monthlyIncome, setMonthlyIncome] = useState("");
   const [bankAccount, setBankAccount] = useState("");
   const [repaymentSummary, setRepaymentSummary] = useState("");
+  const [profileErrors, setProfileErrors] = useState<FieldErrors>({});
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileToast, setProfileToast] = useState<string | null>(null);
+
+  function clearLoanError(field: string) {
+    setLoanErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function clearProfileError(field: string) {
+    setProfileErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
 
   const loadData = useCallback(async () => {
     try {
@@ -111,22 +138,34 @@ export function CustomerPortal({
 
   async function handleApplyLoan(e: FormEvent) {
     e.preventDefault();
-    setApplying(true);
     setError(null);
     setLoanToast(null);
+
+    const parsed = createLoanSchema.safeParse({
+      requestedAmount,
+      termMonths,
+      purpose,
+    });
+    if (!parsed.success) {
+      setLoanErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setLoanErrors({});
+    setApplying(true);
     try {
       const res = await fetch("/api/loans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          requestedAmount: Number(requestedAmount),
-          termMonths: Number(termMonths),
-          purpose,
-        }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Could not submit loan application.");
+        if (data.fieldErrors) {
+          setLoanErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Could not submit loan application.");
+        }
         return;
       }
       setRequestedAmount("");
@@ -144,23 +183,35 @@ export function CustomerPortal({
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
-    setSavingProfile(true);
     setError(null);
     setProfileToast(null);
+
+    const parsed = profileFormSchema.safeParse({
+      cnic,
+      monthlyIncome,
+      bankAccount,
+      repaymentSummary,
+    });
+    if (!parsed.success) {
+      setProfileErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setProfileErrors({});
+    setSavingProfile(true);
     try {
       const res = await fetch(`/api/customers/${userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cnic,
-          monthlyIncome: Number(monthlyIncome),
-          bankAccount,
-          repaymentSummary,
-        }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Could not update profile.");
+        if (data.fieldErrors) {
+          setProfileErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Could not update profile.");
+        }
         return;
       }
       setProfileToast("Financial profile re-encrypted and saved.");
@@ -248,6 +299,7 @@ export function CustomerPortal({
           {showApplyForm && (
             <form
               onSubmit={handleApplyLoan}
+              noValidate
               className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4"
             >
               <div>
@@ -267,15 +319,19 @@ export function CustomerPortal({
                   </label>
                   <input
                     type="number"
-                    required
-                    min={5000}
-                    max={1000000}
                     step={1000}
                     value={requestedAmount}
-                    onChange={(e) => setRequestedAmount(e.target.value)}
+                    onChange={(e) => {
+                      setRequestedAmount(e.target.value);
+                      clearLoanError("requestedAmount");
+                    }}
                     placeholder="50000"
-                    className="w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    className={fieldInputClass(
+                      Boolean(loanErrors.requestedAmount),
+                      "px-3.5 py-2"
+                    )}
                   />
+                  <FieldError message={loanErrors.requestedAmount} />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -283,8 +339,14 @@ export function CustomerPortal({
                   </label>
                   <select
                     value={termMonths}
-                    onChange={(e) => setTermMonths(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    onChange={(e) => {
+                      setTermMonths(e.target.value);
+                      clearLoanError("termMonths");
+                    }}
+                    className={fieldInputClass(
+                      Boolean(loanErrors.termMonths),
+                      "px-3.5 py-2"
+                    )}
                   >
                     <option value="6">6 months</option>
                     <option value="12">12 months</option>
@@ -292,6 +354,7 @@ export function CustomerPortal({
                     <option value="24">24 months</option>
                     <option value="36">36 months</option>
                   </select>
+                  <FieldError message={loanErrors.termMonths} />
                 </div>
               </div>
 
@@ -301,14 +364,18 @@ export function CustomerPortal({
                 </label>
                 <input
                   type="text"
-                  required
-                  minLength={5}
-                  maxLength={240}
                   value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
+                  onChange={(e) => {
+                    setPurpose(e.target.value);
+                    clearLoanError("purpose");
+                  }}
                   placeholder="e.g. Equipment upgrade or working capital"
-                  className="w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  className={fieldInputClass(
+                    Boolean(loanErrors.purpose),
+                    "px-3.5 py-2"
+                  )}
                 />
+                <FieldError message={loanErrors.purpose} />
               </div>
 
               <div className="flex justify-end gap-2">
@@ -431,7 +498,7 @@ export function CustomerPortal({
           )}
 
           {profile && (
-            <form onSubmit={handleSaveProfile} className="space-y-4">
+            <form onSubmit={handleSaveProfile} noValidate className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -439,11 +506,17 @@ export function CustomerPortal({
                   </label>
                   <input
                     type="text"
-                    required
                     value={cnic}
-                    onChange={(e) => setCnic(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    onChange={(e) => {
+                      setCnic(e.target.value);
+                      clearProfileError("cnic");
+                    }}
+                    className={fieldInputClass(
+                      Boolean(profileErrors.cnic),
+                      "px-3.5 py-2"
+                    )}
                   />
+                  <FieldError message={profileErrors.cnic} />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -451,12 +524,17 @@ export function CustomerPortal({
                   </label>
                   <input
                     type="number"
-                    required
-                    min={1000}
                     value={monthlyIncome}
-                    onChange={(e) => setMonthlyIncome(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    onChange={(e) => {
+                      setMonthlyIncome(e.target.value);
+                      clearProfileError("monthlyIncome");
+                    }}
+                    className={fieldInputClass(
+                      Boolean(profileErrors.monthlyIncome),
+                      "px-3.5 py-2"
+                    )}
                   />
+                  <FieldError message={profileErrors.monthlyIncome} />
                 </div>
               </div>
 
@@ -466,11 +544,17 @@ export function CustomerPortal({
                 </label>
                 <input
                   type="text"
-                  required
                   value={bankAccount}
-                  onChange={(e) => setBankAccount(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3.5 py-2 font-mono text-sm focus:border-slate-900 focus:outline-none"
+                  onChange={(e) => {
+                    setBankAccount(e.target.value);
+                    clearProfileError("bankAccount");
+                  }}
+                  className={fieldInputClass(
+                    Boolean(profileErrors.bankAccount),
+                    "px-3.5 py-2 font-mono"
+                  )}
                 />
+                <FieldError message={profileErrors.bankAccount} />
               </div>
 
               <div>
@@ -479,11 +563,17 @@ export function CustomerPortal({
                 </label>
                 <input
                   type="text"
-                  required
                   value={repaymentSummary}
-                  onChange={(e) => setRepaymentSummary(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3.5 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  onChange={(e) => {
+                    setRepaymentSummary(e.target.value);
+                    clearProfileError("repaymentSummary");
+                  }}
+                  className={fieldInputClass(
+                    Boolean(profileErrors.repaymentSummary),
+                    "px-3.5 py-2"
+                  )}
                 />
+                <FieldError message={profileErrors.repaymentSummary} />
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">

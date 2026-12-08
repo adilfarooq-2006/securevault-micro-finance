@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Role } from "@/generated/prisma/client";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import {
@@ -12,16 +11,11 @@ import {
   maskCurrency,
 } from "@/lib/crypto";
 import { appendAuditLog } from "@/lib/audit";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const updateProfileSchema = z.object({
-  cnic: z.string().trim().min(5).max(30).optional(),
-  monthlyIncome: z.coerce.number().int().min(1000).max(100000000).optional(),
-  bankAccount: z.string().trim().min(8).max(40).optional(),
-  repaymentSummary: z.string().trim().min(2).max(240).optional(),
-});
+import {
+  extractFieldErrors,
+  updateProfileSchema,
+  uuidSchema,
+} from "@/lib/validation";
 
 function parseRepaymentSummary(rawJson: string): string {
   try {
@@ -42,7 +36,7 @@ export async function GET(
   if (!guard.ok) return guard.response;
 
   const { id } = await ctx.params;
-  if (!UUID_REGEX.test(id)) {
+  if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json(
       { error: "INVALID_ID", message: "Invalid customer identifier." },
       { status: 400 }
@@ -143,7 +137,7 @@ export async function PATCH(
   if (!guard.ok) return guard.response;
 
   const { id } = await ctx.params;
-  if (!UUID_REGEX.test(id)) {
+  if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json(
       { error: "INVALID_ID", message: "Invalid customer identifier." },
       { status: 400 }
@@ -180,6 +174,7 @@ export async function PATCH(
         {
           error: "VALIDATION_ERROR",
           message: parsed.error.issues[0]?.message ?? "Invalid profile data.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );

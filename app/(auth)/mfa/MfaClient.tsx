@@ -3,6 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, LogOut, ShieldCheck, Smartphone } from "lucide-react";
+import { FieldError, fieldInputClass } from "@/components/FieldError";
+import {
+  extractFieldErrors,
+  mfaVerifySchema,
+  type FieldErrors,
+} from "@/lib/validation";
 
 interface MfaClientProps {
   userName: string;
@@ -27,6 +33,7 @@ export function MfaClient({
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
     if (alreadyConfigured) return;
@@ -61,16 +68,28 @@ export function MfaClient({
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    const parsed = mfaVerifySchema.safeParse({ code });
+    if (!parsed.success) {
+      setFieldErrors(extractFieldErrors(parsed.error));
+      return;
+    }
+
+    setFieldErrors({});
     setVerifying(true);
     try {
       const res = await fetch("/api/auth/mfa/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message ?? "Invalid 6-digit code.");
+        if (data.fieldErrors) {
+          setFieldErrors(data.fieldErrors);
+        } else {
+          setError(data.message ?? "Invalid 6-digit code.");
+        }
         return;
       }
       router.push(data.redirectTo || "/");
@@ -184,7 +203,7 @@ export function MfaClient({
             </p>
           )}
 
-          <form onSubmit={handleVerify} className="space-y-4">
+          <form onSubmit={handleVerify} noValidate className="space-y-4">
             <div>
               <label
                 htmlFor="totp-code"
@@ -198,19 +217,23 @@ export function MfaClient({
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
-                required
                 value={code}
-                onChange={(e) =>
-                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
+                onChange={(e) => {
+                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  setFieldErrors({});
+                }}
                 placeholder="000000"
-                className="w-full rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-center font-mono text-lg tracking-[0.35em] text-slate-900 placeholder:text-slate-300 focus:border-slate-900 focus:outline-none"
+                className={fieldInputClass(
+                  Boolean(fieldErrors.code),
+                  "px-4 py-2.5 text-center font-mono text-lg tracking-[0.35em] placeholder:text-slate-300"
+                )}
               />
+              <FieldError message={fieldErrors.code} />
             </div>
 
             <button
               type="submit"
-              disabled={verifying || code.length !== 6}
+              disabled={verifying}
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
             >
               <ShieldCheck className="h-4 w-4" />

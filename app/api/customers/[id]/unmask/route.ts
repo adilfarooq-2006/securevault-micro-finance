@@ -1,21 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Role } from "@/generated/prisma/client";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import { decryptField } from "@/lib/crypto";
 import { appendAuditLog } from "@/lib/audit";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const unmaskSchema = z.object({
-  reason: z
-    .string()
-    .trim()
-    .min(10, "Provide a compliance justification (at least 10 characters).")
-    .max(300),
-});
+import {
+  extractFieldErrors,
+  unmaskCustomerSchema,
+  uuidSchema,
+} from "@/lib/validation";
 
 function parseRepaymentSummary(rawJson: string): string {
   try {
@@ -42,7 +35,7 @@ export async function POST(
   if (!guard.ok) return guard.response;
 
   const { id } = await ctx.params;
-  if (!UUID_REGEX.test(id)) {
+  if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json(
       { error: "INVALID_ID", message: "Invalid customer identifier." },
       { status: 400 }
@@ -51,13 +44,14 @@ export async function POST(
 
   try {
     const body = await request.json();
-    const parsed = unmaskSchema.safeParse(body);
+    const parsed = unmaskCustomerSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         {
           error: "VALIDATION_ERROR",
           message:
             parsed.error.issues[0]?.message ?? "Audit justification required.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );

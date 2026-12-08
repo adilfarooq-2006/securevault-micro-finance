@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
+import { auditLogQuerySchema, extractFieldErrors } from "@/lib/validation";
 
 export async function GET(request: NextRequest) {
   const guard = await requireApiSession(request, {
@@ -10,11 +11,24 @@ export async function GET(request: NextRequest) {
   if (!guard.ok) return guard.response;
 
   const { searchParams } = request.nextUrl;
-  const actionFilter = searchParams.get("action")?.trim() || undefined;
-  const rawLimit = Number(searchParams.get("limit") ?? "100");
-  const limit = Number.isFinite(rawLimit)
-    ? Math.min(Math.max(Math.trunc(rawLimit), 1), 250)
-    : 100;
+  const parsed = auditLogQuerySchema.safeParse({
+    action: searchParams.get("action") || undefined,
+    limit: searchParams.get("limit") ?? undefined,
+  });
+
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: "VALIDATION_ERROR",
+        message: parsed.error.issues[0]?.message ?? "Invalid query parameters.",
+        fieldErrors: extractFieldErrors(parsed.error),
+      },
+      { status: 400 }
+    );
+  }
+
+  const actionFilter = parsed.data.action || undefined;
+  const limit = parsed.data.limit;
 
   const rows = await prisma.auditLog.findMany({
     where: actionFilter ? { action: actionFilter } : undefined,

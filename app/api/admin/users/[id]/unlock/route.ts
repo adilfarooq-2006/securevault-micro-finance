@@ -3,9 +3,7 @@ import { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import { appendAuditLog } from "@/lib/audit";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { uuidSchema } from "@/lib/validation";
 
 export async function POST(
   request: NextRequest,
@@ -17,7 +15,7 @@ export async function POST(
   if (!guard.ok) return guard.response;
 
   const { id } = await ctx.params;
-  if (!UUID_REGEX.test(id)) {
+  if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json(
       { error: "INVALID_ID", message: "Invalid user identifier." },
       { status: 400 }

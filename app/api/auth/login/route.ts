@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import {
@@ -10,14 +9,10 @@ import {
 } from "@/lib/session";
 import { appendAuditLog } from "@/lib/audit";
 import { ROLE_HOME } from "@/lib/rbac";
+import { extractFieldErrors, loginSchema } from "@/lib/validation";
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
-
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
-  password: z.string().min(1, "Password is required").max(128),
-});
 
 export async function POST(request: NextRequest) {
   try {
@@ -28,6 +23,7 @@ export async function POST(request: NextRequest) {
         {
           error: "VALIDATION_ERROR",
           message: parsed.error.issues[0]?.message ?? "Invalid credentials.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );

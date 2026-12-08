@@ -1,18 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LoanStatus, Role } from "@/generated/prisma/client";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import { signLoanDecision } from "@/lib/integrity";
 import { appendAuditLog } from "@/lib/audit";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const decisionSchema = z.object({
-  status: z.enum(["APPROVED", "REJECTED"]),
-  decisionNotes: z.string().trim().max(300).optional().default(""),
-});
+import {
+  extractFieldErrors,
+  loanDecisionSchema,
+  uuidSchema,
+} from "@/lib/validation";
 
 export async function POST(
   request: NextRequest,
@@ -24,7 +20,7 @@ export async function POST(
   if (!guard.ok) return guard.response;
 
   const { id } = await ctx.params;
-  if (!UUID_REGEX.test(id)) {
+  if (!uuidSchema.safeParse(id).success) {
     return NextResponse.json(
       { error: "INVALID_ID", message: "Invalid loan identifier." },
       { status: 400 }
@@ -33,12 +29,13 @@ export async function POST(
 
   try {
     const body = await request.json();
-    const parsed = decisionSchema.safeParse(body);
+    const parsed = loanDecisionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         {
           error: "VALIDATION_ERROR",
           message: parsed.error.issues[0]?.message ?? "Invalid decision payload.",
+          fieldErrors: extractFieldErrors(parsed.error),
         },
         { status: 400 }
       );
