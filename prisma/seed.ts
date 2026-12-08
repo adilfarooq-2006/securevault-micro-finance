@@ -14,7 +14,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { LoanStatus, Role } from "@prisma/client";
+import { LoanStatus, Role } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { hashPassword } from "../lib/password";
 import { encryptField, extractCnicLast4 } from "../lib/crypto";

@@ -51,7 +51,14 @@ Run the self-contained cryptographic pipeline (keygen → Argon2id → AES-256-G
 npm run crypto:demo
 ```
 
-To inspect raw encrypted PII directly inside PostgreSQL 17 (proving CNIC/income/bank accounts are stored as `v1:...` ciphertexts, never plaintext):
+To inspect raw encrypted PII visually in **Prisma 7 Studio** (bound strictly to `127.0.0.1:5555`, keeping PostgreSQL isolated):
+
+```bash
+npm run db:studio
+# Then open http://127.0.0.1:5555 in your browser (Ctrl+C to stop)
+```
+
+Or inspect directly via `psql`:
 
 ```bash
 docker compose exec db psql -U securevault -d securevault \

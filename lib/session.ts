@@ -20,7 +20,7 @@ import {
 } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
-import type { Role } from "@prisma/client";
+import type { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { appendAuditLog } from "@/lib/audit";
 

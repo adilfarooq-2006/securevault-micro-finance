@@ -10,17 +10,17 @@
     "keys:generate": "tsx scripts/generate-keys.ts",
     "crypto:demo": "tsx scripts/verify-crypto-demo.ts",
     "db:seed": "tsx prisma/seed.ts",
+    "db:studio": "docker compose run --rm --no-deps -p 127.0.0.1:5555:5555 --entrypoint \"\" app npx tsx scripts/studio.ts",
     "test:security": "tsx scripts/test-adverse-conditions.ts"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "argon2": "^0.41.1",
     "lucide-react": "^0.475.0",
     "next": "16.5.0",
     "otplib": "^12.0.1",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -29,12 +29,13 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
-    "prisma": "^6.19.3",
+    "prisma": "^7.10.1",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"

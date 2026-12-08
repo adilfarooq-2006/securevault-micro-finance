@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { LoanStatus, Role } from "@prisma/client";
+import { LoanStatus, Role } from "@/generated/prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";

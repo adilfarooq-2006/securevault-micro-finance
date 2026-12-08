@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { Role } from "@prisma/client";
+import { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import {

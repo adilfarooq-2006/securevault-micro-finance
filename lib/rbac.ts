@@ -9,7 +9,7 @@
 
 import { redirect } from "next/navigation";
 import { NextResponse, type NextRequest } from "next/server";
-import type { Role } from "@prisma/client";
+import type { Role } from "@/generated/prisma/client";
 import { appendAuditLog } from "@/lib/audit";
 import {
   clearSessionCookie,

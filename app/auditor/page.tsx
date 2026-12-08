@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Role } from "@prisma/client";
+import { Role } from "@/generated/prisma/client";
 import { ROLE_LABELS, requirePageSession } from "@/lib/rbac";
 import { PortalShell } from "@/components/PortalShell";
 import { PageLoader } from "@/components/PageLoader";
