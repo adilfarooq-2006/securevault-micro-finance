@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Eye, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import {
+  VerificationProofModal,
+  type LoanVerificationProof,
+} from "@/components/VerificationProofModal";
 
 interface OfficerLoan {
   id: string;
@@ -57,9 +61,12 @@ export function OfficerPortal() {
   const [submitting, setSubmitting] = useState(false);
 
   // Per-loan verify results
+  const [verifyingLoanId, setVerifyingLoanId] = useState<string | null>(null);
   const [verifyMap, setVerifyMap] = useState<
     Record<string, { valid: boolean; message: string }>
   >({});
+  const [activeLoanProof, setActiveLoanProof] =
+    useState<LoanVerificationProof | null>(null);
 
   const loadLoans = useCallback(async () => {
     try {
@@ -143,19 +150,28 @@ export function OfficerPortal() {
     }
   }
 
-  async function handleVerify(loanId: string) {
+  async function handleVerify(loan: OfficerLoan) {
+    setVerifyingLoanId(loan.id);
     try {
-      const res = await fetch(`/api/loans/${loanId}/verify`);
+      const res = await fetch(`/api/loans/${loan.id}/verify`);
       const data = await res.json();
       setVerifyMap((prev) => ({
         ...prev,
-        [loanId]: {
+        [loan.id]: {
           valid: Boolean(data.valid),
           message: data.valid ? "Signature valid" : "Tampering detected",
         },
       }));
+      setActiveLoanProof({
+        loanId: loan.id,
+        customerName: loan.customerName,
+        requestedAmount: loan.requestedAmount,
+        ...data,
+      });
     } catch {
       setError("Could not verify loan signature.");
+    } finally {
+      setVerifyingLoanId(null);
     }
   }
 
@@ -346,14 +362,17 @@ export function OfficerPortal() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => handleVerify(loan.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          disabled={verifyingLoanId === loan.id}
+                          onClick={() => handleVerify(loan)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                         >
                           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                           <span>
-                            {verifyInfo
-                              ? verifyInfo.message
-                              : "Verify signature"}
+                            {verifyingLoanId === loan.id
+                              ? "Verifying..."
+                              : verifyInfo
+                                ? verifyInfo.message
+                                : "Verify signature"}
                           </span>
                         </button>
                       )}
@@ -471,6 +490,13 @@ export function OfficerPortal() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeLoanProof && (
+        <VerificationProofModal
+          proof={activeLoanProof}
+          onClose={() => setActiveLoanProof(null)}
+        />
       )}
     </div>
   );

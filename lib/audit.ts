@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   computeAuditLogHash,
+  getPublicKeyFingerprint,
   signDigest,
   verifyDigestSignature,
 } from "@/lib/integrity";
@@ -86,12 +87,40 @@ export async function appendAuditLog(
   return prisma.$transaction((tx) => writeAuditRow(tx, input));
 }
 
+export interface ChainLinkProof {
+  id: string;
+  action: string;
+  prevHash: string;
+  currentHash: string;
+  prevLinkValid: boolean;
+  hashMatch: boolean;
+  signatureValid: boolean;
+}
+
 export interface AuditChainVerification {
   valid: boolean;
   totalChecked: number;
   brokenAtId?: string;
   reason?: string;
   verifiedAt: string;
+  durationMs: number;
+  publicKeyFingerprint: string;
+  genesisPrevHash: string | null;
+  headId: string | null;
+  headHash: string | null;
+  chainSteps: ChainLinkProof[];
+}
+
+function trimChainSteps(steps: ChainLinkProof[], brokenId?: string): ChainLinkProof[] {
+  if (steps.length <= 16) return steps;
+  const first = steps[0];
+  const tail = steps.slice(-14);
+  if (!brokenId) return [first, ...tail];
+  const broken = steps.find((s) => s.id === brokenId);
+  if (!broken || broken.id === first.id || tail.some((s) => s.id === broken.id)) {
+    return [first, ...tail];
+  }
+  return [first, broken, ...tail.slice(1)];
 }
 
 /**
@@ -101,27 +130,23 @@ export interface AuditChainVerification {
  *  - Ed25519 signature over `currentLogHash`
  */
 export async function verifyAuditChain(): Promise<AuditChainVerification> {
+  const t0 = performance.now();
   const rows = await prisma.auditLog.findMany({
     orderBy: { id: "asc" },
   });
 
+  const publicKeyFingerprint = getPublicKeyFingerprint();
+  const genesisPrevHash = rows[0]?.prevLogHash ?? null;
+  const lastRow = rows[rows.length - 1];
+  const headId = lastRow ? lastRow.id.toString() : null;
+  const headHash = lastRow?.currentLogHash ?? null;
+
   let expectedPrevHash = "GENESIS";
+  const allSteps: ChainLinkProof[] = [];
 
   for (const row of rows) {
     const rowId = row.id.toString();
-
-    if (row.prevLogHash !== expectedPrevHash) {
-      return {
-        valid: false,
-        totalChecked: rows.length,
-        brokenAtId: rowId,
-        reason:
-          expectedPrevHash === "GENESIS"
-            ? "Genesis row link corrupted or first audit entry was deleted."
-            : "Hash chain broken — a preceding audit entry was altered or deleted.",
-        verifiedAt: new Date().toISOString(),
-      };
-    }
+    const prevLinkValid = row.prevLogHash === expectedPrevHash;
 
     const recomputedHash = computeAuditLogHash({
       prevLogHash: row.prevLogHash,
@@ -134,17 +159,55 @@ export async function verifyAuditChain(): Promise<AuditChainVerification> {
       timestampIso: row.timestamp.toISOString(),
     });
 
-    if (recomputedHash !== row.currentLogHash) {
+    const hashMatch = recomputedHash === row.currentLogHash;
+    const signatureValid = verifyDigestSignature(row.currentLogHash, row.signature);
+
+    allSteps.push({
+      id: rowId,
+      action: row.action,
+      prevHash: row.prevLogHash,
+      currentHash: row.currentLogHash,
+      prevLinkValid,
+      hashMatch,
+      signatureValid,
+    });
+
+    if (!prevLinkValid) {
+      return {
+        valid: false,
+        totalChecked: rows.length,
+        brokenAtId: rowId,
+        reason:
+          expectedPrevHash === "GENESIS"
+            ? "Genesis row link corrupted or first audit entry was deleted."
+            : "Hash chain broken — a preceding audit entry was altered or deleted.",
+        verifiedAt: new Date().toISOString(),
+        durationMs: Math.max(1, Math.round(performance.now() - t0)),
+        publicKeyFingerprint,
+        genesisPrevHash,
+        headId,
+        headHash,
+        chainSteps: trimChainSteps(allSteps, rowId),
+      };
+    }
+
+    if (!hashMatch) {
       return {
         valid: false,
         totalChecked: rows.length,
         brokenAtId: rowId,
         reason: "Row payload hash mismatch — audit record fields were modified.",
         verifiedAt: new Date().toISOString(),
+        durationMs: Math.max(1, Math.round(performance.now() - t0)),
+        publicKeyFingerprint,
+        genesisPrevHash,
+        headId,
+        headHash,
+        chainSteps: trimChainSteps(allSteps, rowId),
       };
     }
 
-    if (!verifyDigestSignature(row.currentLogHash, row.signature)) {
+    if (!signatureValid) {
       return {
         valid: false,
         totalChecked: rows.length,
@@ -152,6 +215,12 @@ export async function verifyAuditChain(): Promise<AuditChainVerification> {
         reason:
           "Invalid Ed25519 digital signature — forged or tampered audit record.",
         verifiedAt: new Date().toISOString(),
+        durationMs: Math.max(1, Math.round(performance.now() - t0)),
+        publicKeyFingerprint,
+        genesisPrevHash,
+        headId,
+        headHash,
+        chainSteps: trimChainSteps(allSteps, rowId),
       };
     }
 
@@ -162,5 +231,11 @@ export async function verifyAuditChain(): Promise<AuditChainVerification> {
     valid: true,
     totalChecked: rows.length,
     verifiedAt: new Date().toISOString(),
+    durationMs: Math.max(1, Math.round(performance.now() - t0)),
+    publicKeyFingerprint,
+    genesisPrevHash,
+    headId,
+    headHash,
+    chainSteps: trimChainSteps(allSteps),
   };
 }

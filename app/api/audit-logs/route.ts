@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
     metadataJson: row.metadataJson,
     prevLogHash: row.prevLogHash,
     currentLogHash: row.currentLogHash,
+    signature: row.signature,
     signaturePrefix: row.signature.slice(0, 16),
     timestamp: row.timestamp.toISOString(),
   }));

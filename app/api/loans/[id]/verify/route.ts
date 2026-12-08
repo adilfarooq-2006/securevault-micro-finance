@@ -2,7 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { LoanStatus, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
-import { verifyLoanDecision } from "@/lib/integrity";
+import {
+  canonicalizeLoanDecision,
+  getPublicKeyFingerprint,
+  verifyDigestSignature,
+  verifyLoanDecision,
+} from "@/lib/integrity";
 import { appendAuditLog } from "@/lib/audit";
 
 const UUID_REGEX =
@@ -25,6 +30,7 @@ export async function GET(
     );
   }
 
+  const t0 = performance.now();
   const loan = await prisma.loanApplication.findUnique({
     where: { id },
   });
@@ -41,10 +47,27 @@ export async function GET(
       valid: true,
       reason: "UNSIGNED",
       message: "Loan application is still pending a decision.",
+      durationMs: Math.max(1, Math.round(performance.now() - t0)),
+      verifiedAt: new Date().toISOString(),
     });
   }
 
   const result = verifyLoanDecision(loan);
+  const canonicalPayload = JSON.parse(canonicalizeLoanDecision(loan)) as Record<
+    string,
+    unknown
+  >;
+  const hashMatch = Boolean(
+    loan.decisionPayloadHash &&
+      result.recomputedHash === loan.decisionPayloadHash
+  );
+  const signatureValid = Boolean(
+    loan.decisionSignature &&
+      verifyDigestSignature(result.recomputedHash, loan.decisionSignature)
+  );
+  const publicKeyFingerprint = getPublicKeyFingerprint();
+  const durationMs = Math.max(1, Math.round(performance.now() - t0));
+  const verifiedAt = new Date().toISOString();
 
   if (!result.valid) {
     await appendAuditLog({
@@ -66,8 +89,16 @@ export async function GET(
       reason: "TAMPERING_DETECTED",
       message:
         "Ed25519 signature verification failed — loan record was modified after signing.",
+      algorithm: { hash: "SHA-256", signature: "Ed25519" },
+      publicKeyFingerprint,
+      canonicalPayload,
       storedHash: result.storedHash,
       recomputedHash: result.recomputedHash,
+      hashMatch,
+      signatureBase64: loan.decisionSignature,
+      signatureValid,
+      durationMs,
+      verifiedAt,
     });
   }
 
@@ -75,5 +106,15 @@ export async function GET(
     valid: true,
     payloadHash: result.recomputedHash,
     message: "Ed25519 digital signature is intact.",
+    algorithm: { hash: "SHA-256", signature: "Ed25519" },
+    publicKeyFingerprint,
+    canonicalPayload,
+    storedHash: result.storedHash,
+    recomputedHash: result.recomputedHash,
+    hashMatch,
+    signatureBase64: loan.decisionSignature,
+    signatureValid,
+    durationMs,
+    verifiedAt,
   });
 }
