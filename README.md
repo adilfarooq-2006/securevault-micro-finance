@@ -44,40 +44,48 @@ To avoid merge conflicts and remote coordination bottlenecks, all work is strict
   * `argon2` — OWASP-recommended Argon2id password hashing  
   * Node.js built-in `node:crypto` — AES-256-GCM field encryption, Ed25519 digital signatures, HMAC-SHA256 session tokens, SHA-256 audit log chaining, CSPRNG key generation  
   * `otplib` \+ `qrcode` — RFC 6238 TOTP Multi-Factor Authentication  
-* **Deployment Packaging:** `Dockerfile` \+ `docker-compose.yml` binding the Next.js server strictly to `127.0.0.1:3000` and PostgreSQL to an internal Docker bridge network (never exposed on public/LAN ports). Huda deploys it on the Ubuntu Server VM using a single command: `docker compose up -d --build`.
+* **Deployment Packaging:** `Dockerfile` \+ `docker-compose.yml` binding the Next.js server strictly to `127.0.0.1:3000`, Prisma Studio strictly to `127.0.0.1:5555` (loopback only, never exposed on LAN), and PostgreSQL 17 strictly to an internal Docker bridge network (zero exposed host ports). Huda deploys it on the Ubuntu Server VM using a single command: `docker compose up -d --build`.
 
 ## **3.2 Repository & Module Structure**
 
 ```
-securevault/
+secure-vault/
 ├── docker-compose.yml
+├── docker-entrypoint.sh
 ├── Dockerfile
 ├── .env.example
+├── prisma.config.ts
+├── proxy.ts                      # Next.js 16 security headers & unauthenticated pre-check
 ├── prisma/
 │   ├── schema.prisma
-│   └── seed.ts                   # Seeds 4 demo accounts (Customer, Officer, Auditor, IT Ops)
+│   ├── migrations/
+│   └── seed.ts                   # Seeds 5 demo accounts (2 Customers, Officer, Auditor, IT Ops)
 ├── scripts/
 │   ├── generate-keys.ts          # CLI utility to generate AES-256 master key, HMAC secret, Ed25519 keypair
+│   ├── studio.ts                 # Loopback-only Prisma 7 Studio proxy for Docker Compose
+│   ├── test-adverse-conditions.ts # End-to-end security & adverse-condition verification suite
 │   └── verify-crypto-demo.ts     # End-to-end keygen -> encrypt -> decrypt -> sign -> verify script
-└── src/
-    ├── lib/
-    │   ├── prisma.ts             # Singleton PostgreSQL client
-    │   ├── password.ts           # Argon2id hash & verify helpers
-    │   ├── crypto.ts             # AES-256-GCM encryptField / decryptField + key versioning
-    │   ├── integrity.ts          # Ed25519 signDecision / verifyDecision + SHA-256 log chain
-    │   ├── session.ts            # Opaque token generation + HMAC-SHA256 cookie signing/verification
-    │   ├── mfa.ts                # TOTP secret generation, QR code URI, 6-digit verification
-    │   ├── rbac.ts               # Role-based route guards & permission matrix
-    │   └── audit.ts              # Append-only hash-chained audit logger
-    ├── middleware.ts             # Global session & security header enforcement
-    └── app/
-        ├── (auth)/login/page.tsx
-        ├── (auth)/mfa/page.tsx
-        ├── customer/page.tsx     # Customer portal (own profile + loan status)
-        ├── officer/page.tsx      # Loan officer portal (review records + approve/reject)
-        ├── auditor/page.tsx      # Compliance portal (verify signatures + audit chain)
-        ├── admin/page.tsx        # IT Ops portal (lockouts, security events, system health)
-        └── api/                  # All REST API routes detailed in Section 3.6
+├── lib/
+│   ├── prisma.ts                 # Singleton PostgreSQL 17 adapter client
+│   ├── password.ts               # Argon2id hash & verify helpers
+│   ├── crypto.ts                 # AES-256-GCM encryptField / decryptField + key versioning
+│   ├── integrity.ts              # Ed25519 signDecision / verifyDecision + SHA-256 log chain
+│   ├── tamper-recovery.ts        # Controlled zero-PII IT Ops snapshot verification & restore
+│   ├── session.ts                # Opaque token generation + HMAC-SHA256 cookie signing/verification
+│   ├── mfa.ts                    # TOTP secret generation, QR code URI, 6-digit verification
+│   ├── rbac.ts                   # Role-based route guards & permission matrix
+│   ├── audit.ts                  # Append-only hash-chained audit logger
+│   └── validation.ts             # Shared client + server Zod validation schemas
+├── components/                   # Shared portal shell, status badges, inline errors, proof modal
+└── app/
+    ├── (auth)/login/page.tsx
+    ├── (auth)/mfa/page.tsx
+    ├── customer/page.tsx         # Customer portal (own profile + loan status)
+    ├── officer/page.tsx          # Loan officer portal (review records + approve/reject)
+    ├── auditor/page.tsx          # Compliance portal (verify signatures + audit chain)
+    ├── admin/page.tsx            # IT Ops portal (lockouts, tamper recovery, security events, health)
+    ├── unauthorized/page.tsx     # 403 access restricted page
+    └── api/                      # All REST API routes detailed in Section 3.6
 ```
 
 ## **3.3 Database Schema (Prisma Models)**
@@ -89,7 +97,8 @@ securevault/
    * `passwordHash` (String — PHC-formatted Argon2id string)  
    * `role` (Enum: `CUSTOMER`, `LOAN_OFFICER`, `AUDITOR`, `IT_OPS`)  
    * `mfaEnabled` (Boolean — mandatory `true` for staff roles)  
-   * `mfaSecretEnc` (String, Nullable — AES-256-GCM encrypted TOTP seed)  
+   * `mfaSecretEnc` (String, Nullable — confirmed AES-256-GCM encrypted TOTP seed)  
+   * `mfaPendingSecretEnc` (String, Nullable — pending AES-256-GCM encrypted TOTP enrollment seed until first valid 6-digit code locks enrollment)  
    * `failedLoginCount` (Int, default `0`)  
    * `lockedUntil` (DateTime, Nullable)  
    * `createdAt` (DateTime)  
@@ -128,7 +137,7 @@ securevault/
    * `id` (BigInt, Auto-Increment PK)  
    * `actorId` (UUID, Nullable FK \-\> User)  
    * `actorRole` (String)  
-   * `action` (String — e.g., `LOGIN_SUCCESS`, `LOGIN_FAILED`, `RECORD_VIEWED`, `LOAN_APPROVED`, `TAMPER_ALERT`, `ACCESS_DENIED`)  
+   * `action` (String — e.g., `LOGIN_SUCCESS`, `LOGIN_FAILED`, `RECORD_VIEWED`, `LOAN_APPROVED`, `TAMPER_ALERT`, `VIEWED_TAMPER_ALERT`, `TAMPER_RESOLVED`, `ACCESS_DENIED`)  
    * `targetType` (String)  
    * `targetId` (String)  
    * `metadataJson` (String)  
@@ -163,6 +172,7 @@ SecureVault implements **Role-Based Access Control (RBAC)** with **object-level 
 | View All Customer Decrypted PII | No | **Yes (logged)** | **Masked Only (full view requires logged audit reason)** | No |
 | Approve / Reject Loan Applications | No | **Yes (signed)** | No | No |
 | View Audit Logs & Verify Signatures/Chain | No | No | **Yes (Read-Only)** | **Security Events Only (no customer PII)** |
+| Controlled Loan Tamper Recovery (verified snapshot only, zero PII) | No | No | No | **Yes (signed `TAMPER_RESOLVED`)** |
 | Unlock Accounts & View Server/App Health | No | No | No | **Yes** |
 
 ## **3.6 Complete API Route Specification**
@@ -176,20 +186,22 @@ All API routes return JSON, validate input schemas with `zod`, enforce session \
 * `POST /api/auth/mfa/setup` — Generates TOTP secret \+ QR code for authenticated user; encrypts secret with AES-256-GCM before saving.  
 * `POST /api/auth/mfa/verify` — Validates 6-digit TOTP token, upgrades session to `mfaVerified: true`, logs `MFA_VERIFIED`.  
 * `POST /api/auth/logout` — Revokes session in PostgreSQL (`revokedAt = now()`), clears cookie, logs `LOGOUT`.  
-* `GET /api/auth/me` — Returns current authenticated user metadata and role (never password hash or raw secrets).
+* `GET /api/auth/me` — Returns current authenticated user metadata and role (never password hash or raw secrets).  
+* `GET /api/auth/tampered` — Clears a tampered `sv_session` cookie on page-route redirect and forwards to `/login?tampered=1`.
 
 ### **B. Customer Records Routes (AES-256-GCM Protected)**
 
 * `GET /api/customers` — Allowed: `LOAN_OFFICER` (decrypted PII, triggers `PII_LIST_ACCESSED` audit entry) and `AUDITOR` (masked PII showing only `cnicLast4` \+ status). Denied (`403`) for `CUSTOMER` and `IT_OPS`.  
 * `GET /api/customers/[id]` — Allowed: `CUSTOMER` (strictly if `id === session.userId`), `LOAN_OFFICER` (decrypted \+ logged), `AUDITOR` (masked).  
-* `PATCH /api/customers/[id]` — Allowed: `CUSTOMER` (own financial profile updates only). Re-encrypts modified fields with fresh 12-byte IVs.
+* `PATCH /api/customers/[id]` — Allowed: `CUSTOMER` (own financial profile updates only). Re-encrypts modified fields with fresh 12-byte IVs.  
+* `POST /api/customers/[id]/unmask` — Allowed: `AUDITOR` only. Requires a justified 10–300 character compliance reason, returns decrypted PII for that customer, and logs `AUDITOR_PII_UNMASKED`.
 
 ### **C. Loan Workflow & Integrity Routes (Ed25519 Signed)**
 
 * `GET /api/loans` — Scoped by role: `CUSTOMER` sees only own applications; `LOAN_OFFICER` and `AUDITOR` see all applications with signature verification status badges.  
 * `POST /api/loans` — Allowed: `CUSTOMER`. Creates a new `PENDING` loan application.  
-* `POST /api/loans/[id]/decision` — Allowed: `LOAN_OFFICER` only. Updates status to `APPROVED` or `REJECTED`, builds canonical JSON payload, computes `SHA-256` hash \+ `Ed25519` digital signature, stores both on the record, and appends a signed `LOAN_DECISION_RECORDED` audit log.  
-* `GET /api/loans/[id]/verify` — Allowed: `AUDITOR` and `LOAN_OFFICER`. Recomputes canonical JSON hash and verifies the stored `Ed25519` signature against the public key. Returns `{ valid: true }` or `{ valid: false, reason: "TAMPERING_DETECTED" }` and logs a `TAMPER_ALERT` if invalid.
+* `POST /api/loans/[id]/decision` — Allowed: `LOAN_OFFICER` only. Requires compulsory `decisionNotes` rationale and blocks re-deciding any loan that already carries a signature or hash (`409`). Updates status to `APPROVED` or `REJECTED`, builds canonical JSON payload, computes `SHA-256` hash \+ `Ed25519` digital signature, stores both on the record, and appends a signed `LOAN_APPROVED` or `LOAN_REJECTED` audit log containing the signed state snapshot.  
+* `GET /api/loans/[id]/verify` — Allowed: `AUDITOR` and `LOAN_OFFICER`. Recomputes canonical JSON hash and verifies the stored `Ed25519` signature against the public key. Returns `{ valid: true }` or `{ valid: false, reason: "TAMPERING_DETECTED" }` with a field-level diff against the signed audit snapshot, and logs `VIEWED_TAMPER_ALERT` (clearly distinguishing the viewer/detector from external tampering).
 
 ### **D. Compliance & Audit Routes**
 
@@ -198,15 +210,16 @@ All API routes return JSON, validate input schemas with `zod`, enforce session \
 
 ### **E. IT Operations & Verification Routes**
 
-* `GET /api/admin/health` — Allowed: `IT_OPS`. Returns DB connectivity, uptime, active session count, and key-version status.  
-* `GET /api/admin/security-events` — Allowed: `IT_OPS`. Returns failed logins, lockouts, `403 ACCESS_DENIED`, and `TAMPER_ALERT` events (without exposing customer financial PII).  
+* `GET /api/admin/health` — Allowed: `IT_OPS`. Returns DB connectivity, uptime, active session count, `tamperedLoans` count, and key-version status.  
+* `GET /api/admin/security-events` — Allowed: `IT_OPS`. Returns failed logins, lockouts, `403 ACCESS_DENIED`, `TAMPER_ALERT`, `VIEWED_TAMPER_ALERT`, `TAMPER_RESOLVED`, and active zero-PII `tamperedLoans` incidents (without exposing customer financial PII).  
+* `POST /api/admin/loans/[id]/restore` — Allowed: `IT_OPS` only (`403` for `AUDITOR` and `LOAN_OFFICER`). Requires a 10–300 character incident resolution note (`reason`). Verifies the `AuditLog` hash chain and checks that the recorded decision snapshot re-validates against the loan's `Ed25519` signature before atomically restoring the signed fields and appending `TAMPER_RESOLVED`.  
 * `POST /api/admin/users/[id]/unlock` — Allowed: `IT_OPS`. Resets `failedLoginCount` and clears `lockedUntil`.
 
 ## **3.7 Built-In App-Level Adverse Condition Demos (Adil's Demo Cases)**
 
 1. **Modified Session Cookie:** Edit 1 character of the session cookie in browser DevTools \-\> HMAC check fails \-\> app returns `401 Unauthorized`, forces re-login, and writes `TAMPER_ALERT` to `AuditLog`.  
 2. **Unauthorized Role Escalation:** Log in as `CUSTOMER` and attempt to access `/officer` or call `POST /api/loans/[id]/decision` \-\> blocked with `403 Forbidden` and logged.  
-3. **Database Loan Tampering:** Run a raw SQL `UPDATE` directly inside PostgreSQL changing an approved loan amount from `50000` to `500000` \-\> Auditor clicks **"Verify Integrity"** \-\> UI immediately flags **TAMPERING DETECTED (Invalid Ed25519 Signature)** while the rest of the application continues operating normally.  
+3. **Database Loan Tampering & Controlled Recovery:** Alter an approved loan amount from `50000` to `500000` in Prisma Studio (`http://127.0.0.1:5555`) or `psql` \-\> Auditor clicks **"Verify integrity"** \-\> UI immediately flags **TAMPERING DETECTED (Invalid Ed25519 Signature)** and logs `VIEWED_TAMPER_ALERT` while the rest of the application continues operating normally \-\> IT Ops opens `/admin` → **Tamper Recovery** and clicks **"Restore verified snapshot"** with an incident note (`TAMPER_RESOLVED`, zero PII) \-\> Auditor re-verifies **Signature valid**.  
 4. **Brute-Force / Cracked Password Defence:** Submit 5 wrong passwords \-\> account locks for 15 minutes \-\> IT Ops sees lockout alert and can unlock after verification.
 
 # **4\. PART 2 — Huda & Arwa's Scope: Network Lab, Exploits & Phishing Playbook**
@@ -250,40 +263,37 @@ sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 sudo chmod 600 /etc/nginx/ssl/securevault.key
 ```
 
-Create `/etc/nginx/sites-available/securevault`:x  
-server {  
-listen 80;  
-server\_name 192.168.56.10;  
-return 301 https\://\$host\$request\_uri;  
+Create `/etc/nginx/sites-available/securevault`:
+
+```nginx
+server {
+    listen 80;
+    server_name 192.168.56.10;
+    return 301 https://$host$request_uri;
 }
 
-server {  
-listen 443 ssl;  
-server\_name 192.168.56.10;
+server {
+    listen 443 ssl;
+    server_name 192.168.56.10;
 
-```
-ssl_certificate     /etc/nginx/ssl/securevault.crt;
-ssl_certificate_key /etc/nginx/ssl/securevault.key;
-ssl_protocols       TLSv1.3 TLSv1.2;
-ssl_prefer_server_ciphers on;
+    ssl_certificate     /etc/nginx/ssl/securevault.crt;
+    ssl_certificate_key /etc/nginx/ssl/securevault.key;
+    ssl_protocols       TLSv1.3 TLSv1.2;
+    ssl_prefer_server_ciphers on;
 
-add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-add_header X-Frame-Options "DENY" always;
-add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
 
-location / {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    prox
-```
-
-y\_set\_header X-Forwarded-Proto https;  
-}  
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
 }
-
-````
+```
 
 Enable and reload Nginx:
 
@@ -291,7 +301,7 @@ Enable and reload Nginx:
 sudo ln -sf /etc/nginx/sites-available/securevault /etc/nginx/sites-enabled/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
-````
+```
 
 ### **Step 3: OS Hardening & UFW Default-Deny Firewall (Task 5\)**
 
@@ -311,10 +321,12 @@ sudo ufw status numbered
 
 3. **Install ARP Spoofing Detector (`arpwatch`) & Brute-Force Guard (`fail2ban`):**
 
-```
+```bash
 sudo apt install -y arpwatch fail2ban
 sudo systemctl enable --now fail2ban
 ```
+
+4. **Workstation Hardening (VM 2 — Loan Officer / Customer PC):** Run the workstation under a standard non-root user account, enable UFW default-deny incoming (`sudo ufw default deny incoming && sudo ufw enable`), keep browser/OS packages updated, and verify no unnecessary listening ports remain open (`ss -tulnp`).
 
 *(Capture a screenshot of `sudo ufw status numbered` for the Design Note and slides.)*
 

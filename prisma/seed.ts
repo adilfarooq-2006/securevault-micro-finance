@@ -67,7 +67,7 @@ async function main() {
   // 1. Create the 5 demo accounts (staff start un-enrolled so TOTP QR can be scanned live)
   const customer1 = await prisma.user.create({
     data: {
-      email: "customer@securevault.local",
+      email: "customer@securevault.com",
       fullName: "Ayesha Khan",
       passwordHash: customerPass,
       role: Role.CUSTOMER,
@@ -78,7 +78,7 @@ async function main() {
 
   const customer2 = await prisma.user.create({
     data: {
-      email: "customer2@securevault.local",
+      email: "customer2@securevault.com",
       fullName: "Bilal Ahmed",
       passwordHash: customerPass,
       role: Role.CUSTOMER,
@@ -89,8 +89,8 @@ async function main() {
 
   const officer = await prisma.user.create({
     data: {
-      email: "officer@securevault.local",
-      fullName: "Hamza Tariq",
+      email: "officer@securevault.com",
+      fullName: "Huda",
       passwordHash: officerPass,
       role: Role.LOAN_OFFICER,
       mfaEnabled: true,
@@ -100,8 +100,8 @@ async function main() {
 
   await prisma.user.create({
     data: {
-      email: "auditor@securevault.local",
-      fullName: "Sana Malik",
+      email: "auditor@securevault.com",
+      fullName: "Arwa",
       passwordHash: auditorPass,
       role: Role.AUDITOR,
       mfaEnabled: true,
@@ -111,8 +111,8 @@ async function main() {
 
   await prisma.user.create({
     data: {
-      email: "itops@securevault.local",
-      fullName: "Usman Raza",
+      email: "itops@securevault.com",
+      fullName: "Adil",
       passwordHash: itopsPass,
       role: Role.IT_OPS,
       mfaEnabled: true,
