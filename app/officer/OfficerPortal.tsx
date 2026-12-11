@@ -367,7 +367,8 @@ export function OfficerPortal() {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {loan.status === "PENDING" ? (
+                      {loan.status === "PENDING" &&
+                      loan.signatureStatus === "UNSIGNED" ? (
                         <button
                           type="button"
                           onClick={() => {

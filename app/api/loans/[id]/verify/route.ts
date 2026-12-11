@@ -69,27 +69,37 @@ export async function GET(
 
   if (!result.valid) {
     // Reconstruct the authentic signed snapshot recorded at decision time
-    const decisionLog = await prisma.auditLog.findFirst({
+    const decisionLogs = await prisma.auditLog.findMany({
       where: {
         targetType: "LoanApplication",
         targetId: loan.id,
         action: { in: ["LOAN_APPROVED", "LOAN_REJECTED"] },
       },
-      orderBy: { id: "asc" },
+      orderBy: { id: "desc" },
       select: { metadataJson: true },
     });
 
     let previousState: Record<string, unknown> | null = null;
-    if (decisionLog) {
+    for (const log of decisionLogs) {
       try {
-        const parsedMeta = JSON.parse(decisionLog.metadataJson) as {
+        const parsedMeta = JSON.parse(log.metadataJson) as {
           updatedState?: Record<string, unknown>;
+          decisionPayloadHash?: string;
         };
         if (parsedMeta.updatedState) {
-          previousState = parsedMeta.updatedState;
+          if (
+            loan.decisionPayloadHash &&
+            parsedMeta.decisionPayloadHash === loan.decisionPayloadHash
+          ) {
+            previousState = parsedMeta.updatedState;
+            break;
+          }
+          if (!previousState) {
+            previousState = parsedMeta.updatedState;
+          }
         }
       } catch {
-        previousState = null;
+        // Ignore malformed snapshot row and try earlier rows
       }
     }
 
@@ -128,11 +138,12 @@ export async function GET(
     await appendAuditLog({
       actorId: guard.user.id,
       actorRole: guard.user.role,
-      action: "TAMPER_ALERT",
+      action: "VIEWED_TAMPER_ALERT",
       targetType: "LoanApplication",
       targetId: loan.id,
       metadata: {
         reason: "TAMPERING_DETECTED",
+        note: "Tampering occurred outside the application and was detected during integrity verification.",
         storedHash: result.storedHash,
         recomputedHash: result.recomputedHash,
         previousState,

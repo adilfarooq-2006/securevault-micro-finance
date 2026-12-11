@@ -52,11 +52,16 @@ export async function POST(
       );
     }
 
-    if (existing.status !== LoanStatus.PENDING) {
+    if (
+      existing.status !== LoanStatus.PENDING ||
+      existing.decisionPayloadHash ||
+      existing.decisionSignature
+    ) {
       return NextResponse.json(
         {
           error: "ALREADY_DECIDED",
-          message: "This loan application already has a signed decision.",
+          message:
+            "This loan application already has a signed decision or failed integrity check and cannot be re-decided.",
         },
         { status: 409 }
       );

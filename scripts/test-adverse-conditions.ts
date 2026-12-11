@@ -512,6 +512,10 @@ async function main() {
   const secEventsText = await secEventsRes.text();
   assert.ok(secEventsText.includes("ACCOUNT_LOCKED"), "IT Ops must see ACCOUNT_LOCKED");
   assert.ok(secEventsText.includes("TAMPER_ALERT"), "IT Ops must see TAMPER_ALERT");
+  assert.ok(
+    secEventsText.includes("VIEWED_TAMPER_ALERT"),
+    "IT Ops must see VIEWED_TAMPER_ALERT"
+  );
   assert.ok(secEventsText.includes("TAMPER_RESOLVED"), "IT Ops must see TAMPER_RESOLVED");
   assert.ok(secEventsText.includes("ACCESS_DENIED"), "IT Ops must see ACCESS_DENIED");
   assert.ok(!secEventsText.includes("35202-4819201-4"), "IT Ops feed must never leak customer CNIC");

@@ -139,17 +139,17 @@ async function evaluateLoanSnapshot(
 > {
   const currentState = buildLoanState(loan);
 
-  const decisionLog = await prisma.auditLog.findFirst({
+  const decisionLogs = await prisma.auditLog.findMany({
     where: {
       targetType: "LoanApplication",
       targetId: loan.id,
       action: { in: ["LOAN_APPROVED", "LOAN_REJECTED"] },
     },
-    orderBy: { id: "asc" },
+    orderBy: { id: "desc" },
     select: { id: true, metadataJson: true },
   });
 
-  if (!decisionLog) {
+  if (decisionLogs.length === 0) {
     return {
       ok: false,
       sourceAuditLogId: null,
@@ -161,150 +161,190 @@ async function evaluateLoanSnapshot(
     };
   }
 
-  const sourceAuditLogId = decisionLog.id.toString();
+  let fallbackFailure: {
+    sourceAuditLogId: string;
+    changedFields: TamperedFieldDiff[];
+    error: "AUDIT_CHAIN_COMPROMISED" | "SNAPSHOT_UNAVAILABLE" | "SNAPSHOT_VERIFICATION_FAILED";
+    reason: string;
+    hashMatched: boolean;
+  } | null = null;
 
-  let parsedMeta: {
-    updatedState?: Record<string, unknown>;
-    decisionPayloadHash?: unknown;
-  };
-  try {
-    parsedMeta = JSON.parse(decisionLog.metadataJson) as {
+  for (const decisionLog of decisionLogs) {
+    const sourceAuditLogId = decisionLog.id.toString();
+
+    let parsedMeta: {
       updatedState?: Record<string, unknown>;
       decisionPayloadHash?: unknown;
     };
-  } catch {
-    return {
-      ok: false,
-      sourceAuditLogId,
-      changedFields: [],
-      error: "SNAPSHOT_UNAVAILABLE",
-      reason: "Signed audit snapshot metadata is malformed.",
-    };
-  }
-
-  const snap = parsedMeta.updatedState;
-  if (!snap || typeof snap !== "object") {
-    return {
-      ok: false,
-      sourceAuditLogId,
-      changedFields: [],
-      error: "SNAPSHOT_UNAVAILABLE",
-      reason: "Signed decision snapshot is missing updatedState.",
-    };
-  }
-
-  const statusVal = snap.status;
-  const requestedAmount = snap.requestedAmount;
-  const termMonths = snap.termMonths;
-  const purpose = snap.purpose;
-  const decidedByIdRaw = snap.decidedById;
-  const decidedAtRaw = snap.decidedAt;
-  const decisionNotesRaw = snap.decisionNotes;
-
-  if (
-    (statusVal !== LoanStatus.APPROVED && statusVal !== LoanStatus.REJECTED) ||
-    typeof requestedAmount !== "number" ||
-    !Number.isInteger(requestedAmount) ||
-    typeof termMonths !== "number" ||
-    !Number.isInteger(termMonths) ||
-    typeof purpose !== "string"
-  ) {
-    return {
-      ok: false,
-      sourceAuditLogId,
-      changedFields: [],
-      error: "SNAPSHOT_UNAVAILABLE",
-      reason: "Signed decision snapshot contains invalid loan field types.",
-    };
-  }
-
-  let decidedAt: Date | null = null;
-  if (typeof decidedAtRaw === "string" && decidedAtRaw.length > 0) {
-    const parsedDate = new Date(decidedAtRaw);
-    if (Number.isNaN(parsedDate.getTime())) {
-      return {
-        ok: false,
-        sourceAuditLogId,
-        changedFields: [],
-        error: "SNAPSHOT_UNAVAILABLE",
-        reason: "Signed decision snapshot has an invalid decidedAt timestamp.",
+    try {
+      parsedMeta = JSON.parse(decisionLog.metadataJson) as {
+        updatedState?: Record<string, unknown>;
+        decisionPayloadHash?: unknown;
       };
+    } catch {
+      if (!fallbackFailure) {
+        fallbackFailure = {
+          sourceAuditLogId,
+          changedFields: [],
+          error: "SNAPSHOT_UNAVAILABLE",
+          reason: "Signed audit snapshot metadata is malformed.",
+          hashMatched: false,
+        };
+      }
+      continue;
     }
-    decidedAt = parsedDate;
-  }
 
-  const decidedById =
-    typeof decidedByIdRaw === "string" && decidedByIdRaw.length > 0
-      ? decidedByIdRaw
-      : null;
-  const decisionNotes =
-    typeof decisionNotesRaw === "string" && decisionNotesRaw.length > 0
-      ? decisionNotesRaw
-      : null;
+    const snap = parsedMeta.updatedState;
+    if (!snap || typeof snap !== "object") {
+      if (!fallbackFailure) {
+        fallbackFailure = {
+          sourceAuditLogId,
+          changedFields: [],
+          error: "SNAPSHOT_UNAVAILABLE",
+          reason: "Signed decision snapshot is missing updatedState.",
+          hashMatched: false,
+        };
+      }
+      continue;
+    }
 
-  const expectedPayloadHash =
-    typeof parsedMeta.decisionPayloadHash === "string" &&
-    parsedMeta.decisionPayloadHash.length > 0
-      ? parsedMeta.decisionPayloadHash
-      : loan.decisionPayloadHash;
+    const statusVal = snap.status;
+    const requestedAmount = snap.requestedAmount;
+    const termMonths = snap.termMonths;
+    const purpose = snap.purpose;
+    const decidedByIdRaw = snap.decidedById;
+    const decidedAtRaw = snap.decidedAt;
+    const decisionNotesRaw = snap.decisionNotes;
 
-  const candidate = {
-    id: loan.id,
-    customerProfileId: loan.customerProfileId,
-    requestedAmount,
-    termMonths,
-    purpose,
-    status: statusVal,
-    decidedById,
-    decidedAt,
-    decisionNotes,
-    decisionPayloadHash: expectedPayloadHash,
-    decisionSignature: loan.decisionSignature,
-  };
+    if (
+      (statusVal !== LoanStatus.APPROVED && statusVal !== LoanStatus.REJECTED) ||
+      typeof requestedAmount !== "number" ||
+      !Number.isInteger(requestedAmount) ||
+      typeof termMonths !== "number" ||
+      !Number.isInteger(termMonths) ||
+      typeof purpose !== "string"
+    ) {
+      if (!fallbackFailure) {
+        fallbackFailure = {
+          sourceAuditLogId,
+          changedFields: [],
+          error: "SNAPSHOT_UNAVAILABLE",
+          reason: "Signed decision snapshot contains invalid loan field types.",
+          hashMatched: false,
+        };
+      }
+      continue;
+    }
 
-  const restoredState = buildLoanState(candidate);
-  const changedFields = computeFieldDiffs(restoredState, currentState);
+    let decidedAt: Date | null = null;
+    if (typeof decidedAtRaw === "string" && decidedAtRaw.length > 0) {
+      const parsedDate = new Date(decidedAtRaw);
+      if (Number.isNaN(parsedDate.getTime())) {
+        if (!fallbackFailure) {
+          fallbackFailure = {
+            sourceAuditLogId,
+            changedFields: [],
+            error: "SNAPSHOT_UNAVAILABLE",
+            reason: "Signed decision snapshot has an invalid decidedAt timestamp.",
+            hashMatched: false,
+          };
+        }
+        continue;
+      }
+      decidedAt = parsedDate;
+    }
 
-  if (!chainValid) {
-    return {
-      ok: false,
-      sourceAuditLogId,
-      changedFields,
-      error: "AUDIT_CHAIN_COMPROMISED",
-      reason:
-        "Audit log hash chain verification failed; automated restore is blocked until the audit trail is restored.",
-    };
-  }
+    const decidedById =
+      typeof decidedByIdRaw === "string" && decidedByIdRaw.length > 0
+        ? decidedByIdRaw
+        : null;
+    const decisionNotes =
+      typeof decisionNotesRaw === "string" && decisionNotesRaw.length > 0
+        ? decisionNotesRaw
+        : null;
 
-  const verified = verifyLoanDecision(candidate);
-  if (!verified.valid || !expectedPayloadHash) {
-    return {
-      ok: false,
-      sourceAuditLogId,
-      changedFields,
-      error: "SNAPSHOT_VERIFICATION_FAILED",
-      reason:
-        "Snapshot does not pass Ed25519 signature verification against the stored loan signature.",
-    };
-  }
+    const expectedPayloadHash =
+      typeof parsedMeta.decisionPayloadHash === "string" &&
+      parsedMeta.decisionPayloadHash.length > 0
+        ? parsedMeta.decisionPayloadHash
+        : loan.decisionPayloadHash;
 
-  return {
-    ok: true,
-    sourceAuditLogId,
-    previousState: currentState,
-    restoredState,
-    changedFields,
-    verifiedPayloadHash: verified.recomputedHash,
-    restoredData: {
-      status: statusVal,
+    const candidate = {
+      id: loan.id,
+      customerProfileId: loan.customerProfileId,
       requestedAmount,
       termMonths,
       purpose,
+      status: statusVal,
       decidedById,
       decidedAt,
       decisionNotes,
       decisionPayloadHash: expectedPayloadHash,
-    },
+      decisionSignature: loan.decisionSignature,
+    };
+
+    const restoredState = buildLoanState(candidate);
+    const changedFields = computeFieldDiffs(restoredState, currentState);
+    const hashMatched =
+      Boolean(loan.decisionPayloadHash) &&
+      expectedPayloadHash === loan.decisionPayloadHash;
+
+    if (!chainValid) {
+      if (!fallbackFailure || (!fallbackFailure.hashMatched && hashMatched)) {
+        fallbackFailure = {
+          sourceAuditLogId,
+          changedFields,
+          error: "AUDIT_CHAIN_COMPROMISED",
+          reason:
+            "Audit log hash chain verification failed; automated restore is blocked until the audit trail is restored.",
+          hashMatched,
+        };
+      }
+      continue;
+    }
+
+    const verified = verifyLoanDecision(candidate);
+    if (verified.valid && expectedPayloadHash) {
+      return {
+        ok: true,
+        sourceAuditLogId,
+        previousState: currentState,
+        restoredState,
+        changedFields,
+        verifiedPayloadHash: verified.recomputedHash,
+        restoredData: {
+          status: statusVal,
+          requestedAmount,
+          termMonths,
+          purpose,
+          decidedById,
+          decidedAt,
+          decisionNotes,
+          decisionPayloadHash: expectedPayloadHash,
+        },
+      };
+    }
+
+    if (!fallbackFailure || (!fallbackFailure.hashMatched && hashMatched)) {
+      fallbackFailure = {
+        sourceAuditLogId,
+        changedFields,
+        error: "SNAPSHOT_VERIFICATION_FAILED",
+        reason:
+          "Snapshot does not pass Ed25519 signature verification against the stored loan signature.",
+        hashMatched,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    sourceAuditLogId: fallbackFailure?.sourceAuditLogId ?? null,
+    changedFields: fallbackFailure?.changedFields ?? [],
+    error: fallbackFailure?.error ?? "SNAPSHOT_VERIFICATION_FAILED",
+    reason:
+      fallbackFailure?.reason ??
+      "Snapshot does not pass Ed25519 signature verification against the stored loan signature.",
   };
 }
 

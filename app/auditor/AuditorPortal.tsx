@@ -544,6 +544,7 @@ export function AuditorPortal() {
             >
               <option value="">All events</option>
               <option value="TAMPER_ALERT">TAMPER_ALERT</option>
+              <option value="VIEWED_TAMPER_ALERT">VIEWED_TAMPER_ALERT</option>
               <option value="TAMPER_RESOLVED">TAMPER_RESOLVED</option>
               <option value="ACCESS_DENIED">ACCESS_DENIED</option>
               <option value="LOAN_APPROVED">LOAN_APPROVED</option>
@@ -573,6 +574,7 @@ export function AuditorPortal() {
                 {logs.map((entry) => {
                   const isAlert =
                     entry.action === "TAMPER_ALERT" ||
+                    entry.action === "VIEWED_TAMPER_ALERT" ||
                     entry.action === "ACCESS_DENIED" ||
                     entry.action === "ACCOUNT_LOCKED";
                   return (
@@ -766,11 +768,14 @@ export function AuditorPortal() {
                   </span>
                   <StatusBadge
                     variant={
-                      inspectedLog.action === "TAMPER_ALERT" ||
-                      inspectedLog.action === "ACCESS_DENIED" ||
-                      inspectedLog.action === "ACCOUNT_LOCKED"
-                        ? "danger"
-                        : "neutral"
+                      inspectedLog.action === "TAMPER_RESOLVED"
+                        ? "success"
+                        : inspectedLog.action === "TAMPER_ALERT" ||
+                            inspectedLog.action === "VIEWED_TAMPER_ALERT" ||
+                            inspectedLog.action === "ACCESS_DENIED" ||
+                            inspectedLog.action === "ACCOUNT_LOCKED"
+                          ? "danger"
+                          : "neutral"
                     }
                   >
                     {inspectedLog.action}
@@ -820,7 +825,9 @@ export function AuditorPortal() {
             {(() => {
               const diffRows = extractStateDiff(inspectedLog.metadataJson);
               if (!diffRows || diffRows.length === 0) return null;
-              const isTamper = inspectedLog.action === "TAMPER_ALERT";
+              const isTamper =
+                inspectedLog.action === "TAMPER_ALERT" ||
+                inspectedLog.action === "VIEWED_TAMPER_ALERT";
               return (
                 <div className="space-y-1.5">
                   <span className="text-xs font-medium text-slate-700 block">
