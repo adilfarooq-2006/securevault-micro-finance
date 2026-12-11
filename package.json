@@ -10,7 +10,7 @@
     "keys:generate": "tsx scripts/generate-keys.ts",
     "crypto:demo": "tsx scripts/verify-crypto-demo.ts",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "docker compose run --rm --no-deps -p 127.0.0.1:5555:5555 --entrypoint \"\" app npx tsx scripts/studio.ts",
+    "db:studio": "docker compose up -d studio",
     "test:security": "tsx scripts/test-adverse-conditions.ts"
   },
   "dependencies": {

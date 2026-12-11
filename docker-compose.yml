@@ -6,6 +6,8 @@
 #    ZERO exposed host ports (never reachable directly from the LAN).
 #  - Next.js binds strictly to 127.0.0.1:3000 so Nginx TLS reverse proxy on
 #    VM 1 terminates HTTPS on port 443 and forwards only over loopback.
+#  - Prisma Studio binds strictly to 127.0.0.1:5555 (loopback only, never
+#    exposed on the LAN) while connecting to db:5432 over the internal bridge.
 # =============================================================================
 
 services:
@@ -27,6 +29,7 @@ services:
       retries: 15
 
   app:
+    image: securevault-app:local
     build:
       context: .
       dockerfile: Dockerfile
@@ -41,6 +44,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - internal
+
+  studio:
+    image: securevault-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    entrypoint: ["./node_modules/.bin/tsx", "scripts/studio.ts"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-securevault}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-securevault}?schema=public
+    ports:
+      - "127.0.0.1:5555:5556"
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
     networks:
       - internal
 

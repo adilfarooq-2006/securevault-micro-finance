@@ -544,6 +544,7 @@ export function AuditorPortal() {
             >
               <option value="">All events</option>
               <option value="TAMPER_ALERT">TAMPER_ALERT</option>
+              <option value="TAMPER_RESOLVED">TAMPER_RESOLVED</option>
               <option value="ACCESS_DENIED">ACCESS_DENIED</option>
               <option value="LOAN_APPROVED">LOAN_APPROVED</option>
               <option value="LOAN_REJECTED">LOAN_REJECTED</option>
@@ -596,7 +597,15 @@ export function AuditorPortal() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <StatusBadge variant={isAlert ? "danger" : "neutral"}>
+                        <StatusBadge
+                          variant={
+                            entry.action === "TAMPER_RESOLVED"
+                              ? "success"
+                              : isAlert
+                                ? "danger"
+                                : "neutral"
+                          }
+                        >
                           {entry.action}
                         </StatusBadge>
                       </td>

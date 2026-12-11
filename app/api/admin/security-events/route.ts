@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
+import { findTamperedLoans } from "@/lib/tamper-recovery";
 
 const SECURITY_ACTIONS = [
   "LOGIN_FAILED",
   "ACCOUNT_LOCKED",
   "ACCESS_DENIED",
   "TAMPER_ALERT",
+  "TAMPER_RESOLVED",
   "MFA_FAILED",
   "USER_UNLOCKED",
 ];
@@ -23,6 +25,8 @@ function sanitizeSecurityMetadata(rawJson: string): Record<string, unknown> {
       "failedLoginCount",
       "lockedUntil",
       "requiredRoles",
+      "sourceAuditLogId",
+      "restoredFields",
     ];
     const clean: Record<string, unknown> = {};
     for (const key of allowedKeys) {
@@ -42,7 +46,7 @@ export async function GET(request: NextRequest) {
   });
   if (!guard.ok) return guard.response;
 
-  const [rows, users] = await Promise.all([
+  const [rows, users, tamperedLoans] = await Promise.all([
     prisma.auditLog.findMany({
       where: { action: { in: SECURITY_ACTIONS } },
       include: {
@@ -65,11 +69,13 @@ export async function GET(request: NextRequest) {
       },
       orderBy: [{ lockedUntil: "desc" }, { createdAt: "asc" }],
     }),
+    findTamperedLoans(),
   ]);
 
   const now = new Date();
 
   return NextResponse.json({
+    tamperedLoans,
     events: rows.map((row) => ({
       id: row.id.toString(),
       actorRole: row.actorRole,

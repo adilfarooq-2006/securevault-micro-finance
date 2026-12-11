@@ -1,22 +1,30 @@
 /**
  * SecureVault — Docker-Friendly Prisma 7 Studio Launcher
  *
- * Prisma 7 Studio binds strictly to localhost (127.0.0.1) inside a container.
- * This helper launches Prisma Studio on 127.0.0.1:5556 and forwards
- * 0.0.0.0:5555 -> 127.0.0.1:5556 so Docker's `-p 127.0.0.1:5555:5555`
+ * Prisma 7 Studio binds strictly to localhost (127.0.0.1) and checks that the
+ * browser's Origin/Host port matches Studio's listening port (5555).
+ * This helper launches Prisma Studio on 127.0.0.1:5555 and forwards
+ * 0.0.0.0:5556 -> 127.0.0.1:5555 so Docker's `-p 127.0.0.1:5555:5556`
  * exposes Studio cleanly on http://127.0.0.1:5555 without opening Postgres 5432.
  */
 
 import { spawn } from "node:child_process";
 import net from "node:net";
 
-const LISTEN_PORT = 5555;
-const STUDIO_PORT = 5556;
+const LISTEN_PORT = 5556;
+const STUDIO_PORT = 5555;
 
 const studio = spawn(
-  "npx",
-  ["prisma", "studio", "--port", String(STUDIO_PORT), "--browser", "none"],
-  { stdio: "inherit" }
+  "./node_modules/.bin/prisma",
+  ["studio", "--port", String(STUDIO_PORT), "--browser", "none"],
+  {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      CHECKPOINT_DISABLE: "1",
+      PRISMA_HIDE_UPDATE_MESSAGE: "1",
+    },
+  }
 );
 
 const proxy = net.createServer((client) => {
@@ -29,7 +37,7 @@ const proxy = net.createServer((client) => {
 
 proxy.listen(LISTEN_PORT, "0.0.0.0", () => {
   console.log(
-    `[studio] Forwarding http://127.0.0.1:${LISTEN_PORT} -> container localhost:${STUDIO_PORT}`
+    `[studio] Forwarding 0.0.0.0:${LISTEN_PORT} -> 127.0.0.1:${STUDIO_PORT} (host http://127.0.0.1:5555)`
   );
 });
 

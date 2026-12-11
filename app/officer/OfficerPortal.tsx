@@ -478,11 +478,19 @@ export function OfficerPortal() {
             </p>
 
             <div className="mt-4">
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Decision note (included in Ed25519 signature)
+              <label
+                htmlFor="decision-notes"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                Decision note <span className="text-rose-500">*</span>{" "}
+                (required · included in Ed25519 signature)
               </label>
               <textarea
+                id="decision-notes"
                 rows={3}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(decisionErrors.decisionNotes)}
                 value={decisionNotes}
                 onChange={(e) => {
                   setDecisionNotes(e.target.value);
@@ -510,7 +518,7 @@ export function OfficerPortal() {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleDecide("APPROVED")}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                className="rounded-lg bg-black px-4 py-2 text-xs font-medium text-white hover:bg-black/80 disabled:opacity-50 cursor-pointer"
               >
                 Approve &amp; sign
               </button>

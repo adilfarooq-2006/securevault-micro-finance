@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/rbac";
 import { getActiveKeyVersion } from "@/lib/crypto";
 import { getPublicKeyFingerprint } from "@/lib/integrity";
+import { findTamperedLoans } from "@/lib/tamper-recovery";
 
 export async function GET(request: NextRequest) {
   const guard = await requireApiSession(request, {
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
   const dbLatencyMs = Math.round(performance.now() - t0);
 
   const now = new Date();
-  const [activeSessions, lockedAccounts, totalUsers, totalAuditLogs] =
+  const [activeSessions, lockedAccounts, totalUsers, totalAuditLogs, tamperedLoans] =
     await Promise.all([
       prisma.session.count({
         where: { revokedAt: null, expiresAt: { gt: now } },
@@ -26,10 +27,11 @@ export async function GET(request: NextRequest) {
       }),
       prisma.user.count(),
       prisma.auditLog.count(),
+      findTamperedLoans(),
     ]);
 
   return NextResponse.json({
-    status: "HEALTHY",
+    status: tamperedLoans.length > 0 ? "ALERT" : "HEALTHY",
     database: {
       connected: true,
       engine: "PostgreSQL 17",
@@ -38,6 +40,7 @@ export async function GET(request: NextRequest) {
     uptimeSeconds: Math.floor(process.uptime()),
     activeSessions,
     lockedAccounts,
+    tamperedLoans: tamperedLoans.length,
     totalUsers,
     totalAuditLogs,
     crypto: {

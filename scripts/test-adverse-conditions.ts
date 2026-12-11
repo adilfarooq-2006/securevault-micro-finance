@@ -227,6 +227,32 @@ async function main() {
     "Loan officer must receive decrypted CNIC"
   );
 
+  const blankNoteRes = await fetch(
+    `${BASE_URL}/api/loans/${createdLoan.id}/decision`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `sv_session=${officerCookie}`,
+      },
+      body: JSON.stringify({
+        status: "APPROVED",
+        decisionNotes: "   ",
+      }),
+    }
+  );
+  assert.equal(
+    blankNoteRes.status,
+    400,
+    "Loan decision without compulsory decision note must be rejected with 400"
+  );
+  const blankNoteBody = await blankNoteRes.json();
+  assert.equal(blankNoteBody.error, "VALIDATION_ERROR");
+  assert.ok(
+    blankNoteBody.fieldErrors?.decisionNotes,
+    "Blank decision note error must include fieldErrors.decisionNotes"
+  );
+
   const approveRes = await fetch(
     `${BASE_URL}/api/loans/${createdLoan.id}/decision`,
     {
@@ -289,16 +315,124 @@ async function main() {
     "Tamper verification must report previous (50000) vs current (500000) field diff"
   );
 
-  // Restore original amount and re-verify
-  psqlQuery(
-    `UPDATE "LoanApplication" SET "requestedAmount" = 50000 WHERE id = '${seededApprovedId}'`
+  // Enforce Separation of Duties: Auditor & Loan Officer must be blocked (403) from restoring
+  const audRestoreRes = await fetch(
+    `${BASE_URL}/api/admin/loans/${seededApprovedId}/restore`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `sv_session=${auditorCookie}`,
+      },
+      body: JSON.stringify({
+        reason: "Auditor should not be able to modify loan rows",
+      }),
+    }
   );
+  assert.equal(audRestoreRes.status, 403, "Auditor must remain strictly read-only");
+
+  const offRestoreRes = await fetch(
+    `${BASE_URL}/api/admin/loans/${seededApprovedId}/restore`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `sv_session=${officerCookie}`,
+      },
+      body: JSON.stringify({
+        reason: "Loan officer should not be able to overwrite signed loans",
+      }),
+    }
+  );
+  assert.equal(offRestoreRes.status, 403, "Loan officer must be blocked from restoring");
+
+  // IT Ops login + MFA, detect tampered loan (zero PII), and restore verified snapshot
+  const itopsLogin = await login("itops@securevault.local", "SecureItOps!2026");
+  assert.equal(itopsLogin.res.status, 200);
+  const itopsCookie = extractSessionCookie(itopsLogin.res);
+  await enrollAndVerifyStaffMfa(itopsCookie);
+
+  const preRestoreEventsRes = await fetch(`${BASE_URL}/api/admin/security-events`, {
+    headers: { Cookie: `sv_session=${itopsCookie}` },
+  });
+  assert.equal(preRestoreEventsRes.status, 200);
+  const preRestoreText = await preRestoreEventsRes.text();
+  assert.ok(
+    !preRestoreText.includes("35202-4819201-4"),
+    "IT Ops tamper incident feed must never expose customer CNIC"
+  );
+  const preRestoreData = JSON.parse(preRestoreText) as {
+    tamperedLoans: Array<{
+      loanId: string;
+      canRestore: boolean;
+      changedFields: Array<{ field: string; previous: unknown; current: unknown }>;
+    }>;
+  };
+  const incident = preRestoreData.tamperedLoans.find(
+    (item) => item.loanId === seededApprovedId
+  );
+  assert.ok(incident, "IT Ops must see the tampered loan in tamperedLoans");
+  assert.equal(incident.canRestore, true);
+
+  // Short reason must fail Zod validation (400)
+  const shortRestoreRes = await fetch(
+    `${BASE_URL}/api/admin/loans/${seededApprovedId}/restore`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `sv_session=${itopsCookie}`,
+      },
+      body: JSON.stringify({ reason: "short" }),
+    }
+  );
+  assert.equal(shortRestoreRes.status, 400);
+  const shortRestoreBody = await shortRestoreRes.json();
+  assert.equal(shortRestoreBody.error, "VALIDATION_ERROR");
+  assert.ok(shortRestoreBody.fieldErrors?.reason);
+
+  // Valid IT Ops restore from verified AuditLog snapshot
+  const restoreRes = await fetch(
+    `${BASE_URL}/api/admin/loans/${seededApprovedId}/restore`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `sv_session=${itopsCookie}`,
+      },
+      body: JSON.stringify({
+        reason:
+          "Reverted unauthorized SQL amount alteration using verified Ed25519 snapshot.",
+      }),
+    }
+  );
+  assert.equal(restoreRes.status, 200);
+  const restoreBody = await restoreRes.json();
+  assert.equal(restoreBody.restored, true);
+
+  // Restoring an already-intact loan must return 409 ALREADY_INTACT
+  const repeatRestoreRes = await fetch(
+    `${BASE_URL}/api/admin/loans/${seededApprovedId}/restore`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `sv_session=${itopsCookie}`,
+      },
+      body: JSON.stringify({
+        reason: "Repeat restore attempt on an intact loan record.",
+      }),
+    }
+  );
+  assert.equal(repeatRestoreRes.status, 409);
+  assert.equal((await repeatRestoreRes.json()).error, "ALREADY_INTACT");
+
   const restoredVerifyRes = await fetch(
     `${BASE_URL}/api/loans/${seededApprovedId}/verify`,
     { headers: { Cookie: `sv_session=${auditorCookie}` } }
   );
   assert.equal((await restoredVerifyRes.json()).valid, true);
-  console.log("[7/9] Demo Case #3 — SQL Loan Tampering (50,000 -> 500,000) Flagged & Restored: PASS");
+  console.log("[7/9] Demo Case #3 — SQL Loan Tampering (50,000 -> 500,000) Flagged & IT Ops Restored: PASS");
 
   // 8. Auditor Masked PII, Justified Unmask & Full Audit Hash Chain Verification
   const audCustRes = await fetch(`${BASE_URL}/api/customers`, {
@@ -356,13 +490,7 @@ async function main() {
   );
   assert.equal(lockedAttempt.res.status, 423);
 
-  // IT Ops login + MFA
-  const itopsLogin = await login("itops@securevault.local", "SecureItOps!2026");
-  assert.equal(itopsLogin.res.status, 200);
-  const itopsCookie = extractSessionCookie(itopsLogin.res);
-  await enrollAndVerifyStaffMfa(itopsCookie);
-
-  // IT Ops cannot view customer PII
+  // IT Ops cannot view customer PII (reuse already MFA-verified IT Ops session)
   const itopsPiiRes = await fetch(`${BASE_URL}/api/customers`, {
     headers: { Cookie: `sv_session=${itopsCookie}` },
   });
@@ -374,6 +502,7 @@ async function main() {
   assert.equal(healthRes.status, 200);
   const healthData = await healthRes.json();
   assert.equal(healthData.database.connected, true);
+  assert.equal(healthData.tamperedLoans, 0);
   assert.ok(healthData.lockedAccounts >= 1);
 
   const secEventsRes = await fetch(`${BASE_URL}/api/admin/security-events`, {
@@ -383,6 +512,7 @@ async function main() {
   const secEventsText = await secEventsRes.text();
   assert.ok(secEventsText.includes("ACCOUNT_LOCKED"), "IT Ops must see ACCOUNT_LOCKED");
   assert.ok(secEventsText.includes("TAMPER_ALERT"), "IT Ops must see TAMPER_ALERT");
+  assert.ok(secEventsText.includes("TAMPER_RESOLVED"), "IT Ops must see TAMPER_RESOLVED");
   assert.ok(secEventsText.includes("ACCESS_DENIED"), "IT Ops must see ACCESS_DENIED");
   assert.ok(!secEventsText.includes("35202-4819201-4"), "IT Ops feed must never leak customer CNIC");
 

@@ -67,7 +67,7 @@ export async function POST(
       parsed.data.status === "APPROVED"
         ? LoanStatus.APPROVED
         : LoanStatus.REJECTED;
-    const notes = parsed.data.decisionNotes || null;
+    const notes = parsed.data.decisionNotes;
 
     const { decisionPayloadHash, decisionSignature } = signLoanDecision({
       id: existing.id,

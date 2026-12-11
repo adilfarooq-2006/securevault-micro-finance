@@ -111,11 +111,10 @@ export const updateProfileSchema = profileFormSchema
 export const loanDecisionSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED"]),
   decisionNotes: z
-    .string()
+    .string({ message: "Decision note is required." })
     .trim()
-    .max(300, "Decision note must be 300 characters or fewer.")
-    .optional()
-    .default(""),
+    .min(1, "Decision note is required.")
+    .max(300, "Decision note must be 300 characters or fewer."),
 });
 
 export const unmaskCustomerSchema = z.object({
@@ -124,6 +123,14 @@ export const unmaskCustomerSchema = z.object({
     .trim()
     .min(10, "Provide a compliance reason (at least 10 characters).")
     .max(300, "Reason must be 300 characters or fewer."),
+});
+
+export const restoreLoanSchema = z.object({
+  reason: z
+    .string({ message: "Incident resolution note is required." })
+    .trim()
+    .min(10, "Provide an incident resolution note (at least 10 characters).")
+    .max(300, "Resolution note must be 300 characters or fewer."),
 });
 
 export const auditLogQuerySchema = z.object({

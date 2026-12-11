@@ -133,7 +133,11 @@ export function verifyLoanDecision(
   const canonical = canonicalizeLoanDecision(loan);
   const recomputedHash = sha256Hex(canonical);
 
-  if (loan.status === "PENDING") {
+  if (
+    loan.status === "PENDING" &&
+    !loan.decisionPayloadHash &&
+    !loan.decisionSignature
+  ) {
     return {
       valid: true,
       reason: "UNSIGNED",
