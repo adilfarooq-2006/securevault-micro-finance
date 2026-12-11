@@ -208,7 +208,7 @@ export function LoginClient({
                     setEmail(e.target.value);
                     clearFieldError("email");
                   }}
-                  placeholder="name@securevault.local"
+                  placeholder="name@securevault.com"
                   className={fieldInputClass(
                     Boolean(fieldErrors.email),
                     "px-3.5 py-2.5"

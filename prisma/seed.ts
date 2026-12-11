@@ -2,11 +2,11 @@
  * SecureVault Micro-Finance — Idempotent Database Seed Script
  *
  * Creates 5 demo accounts across all 4 stakeholder roles:
- *   - customer@securevault.local   (CUSTOMER — Ayesha Khan)
- *   - customer2@securevault.local  (CUSTOMER — Bilal Ahmed, for IDOR demos)
- *   - officer@securevault.local    (LOAN_OFFICER — Hamza Tariq, MFA live QR enrollment)
- *   - auditor@securevault.local    (AUDITOR — Sana Malik, MFA live QR enrollment)
- *   - itops@securevault.local      (IT_OPS — Usman Raza, MFA live QR enrollment)
+ *   - customer@securevault.com    (CUSTOMER — Ayesha Khan)
+ *   - customer2@securevault.com   (CUSTOMER — Bilal Ahmed, for IDOR demos)
+ *   - officer@securevault.com     (LOAN_OFFICER — Huda, MFA live QR enrollment)
+ *   - auditor@securevault.com     (AUDITOR — Arwa, MFA live QR enrollment)
+ *   - itops@securevault.com       (IT_OPS — Adil, MFA live QR enrollment)
  *
  * All customer PII is encrypted with AES-256-GCM before storage, decided loans
  * are signed with Ed25519, and initial events establish a valid GENESIS audit chain.

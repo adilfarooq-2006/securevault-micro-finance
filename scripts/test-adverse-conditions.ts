@@ -107,7 +107,7 @@ async function main() {
 
   // 1. Verify security headers + HTTPS cookie attributes (simulating Nginx X-Forwarded-Proto: https)
   const custLogin = await login(
-    "customer@securevault.local",
+    "customer@securevault.com",
     "SecureCustomer!2026",
     { "X-Forwarded-Proto": "https" }
   );
@@ -178,7 +178,7 @@ async function main() {
 
   // 4. Demo Case #2: Role Escalation & Cross-Customer IDOR -> 403 + ACCESS_DENIED
   const customer2Id = psqlQuery(
-    `SELECT id FROM "User" WHERE email = 'customer2@securevault.local'`
+    `SELECT id FROM "User" WHERE email = 'customer2@securevault.com'`
   );
   const idorRes = await fetch(`${BASE_URL}/api/customers/${customer2Id}`, {
     headers: { Cookie: `sv_session=${customerCookie}` },
@@ -206,7 +206,7 @@ async function main() {
 
   // 5. Staff TOTP MFA Enforcement & Enrollment Lock (Loan Officer)
   const officerLogin = await login(
-    "officer@securevault.local",
+    "officer@securevault.com",
     "SecureOfficer!2026"
   );
   assert.equal(officerLogin.res.status, 200);
@@ -279,7 +279,7 @@ async function main() {
 
   // 7. Demo Case #3: Raw SQL Loan Tampering inside PostgreSQL 17 -> TAMPERING_DETECTED
   const auditorLogin = await login(
-    "auditor@securevault.local",
+    "auditor@securevault.com",
     "SecureAuditor!2026"
   );
   assert.equal(auditorLogin.res.status, 200);
@@ -347,7 +347,7 @@ async function main() {
   assert.equal(offRestoreRes.status, 403, "Loan officer must be blocked from restoring");
 
   // IT Ops login + MFA, detect tampered loan (zero PII), and restore verified snapshot
-  const itopsLogin = await login("itops@securevault.local", "SecureItOps!2026");
+  const itopsLogin = await login("itops@securevault.com", "SecureItOps!2026");
   assert.equal(itopsLogin.res.status, 200);
   const itopsCookie = extractSessionCookie(itopsLogin.res);
   await enrollAndVerifyStaffMfa(itopsCookie);
@@ -475,7 +475,7 @@ async function main() {
 
   // 9. Demo Case #4: 5-Attempt Lockout -> IT Ops Security Events (Zero PII) -> Unlock
   for (let i = 1; i <= 5; i++) {
-    const attempt = await login("customer2@securevault.local", "WrongPass!999");
+    const attempt = await login("customer2@securevault.com", "WrongPass!999");
     if (i < 5) {
       assert.equal(attempt.res.status, 401);
     } else {
@@ -485,7 +485,7 @@ async function main() {
 
   // Confirm even correct password is blocked while locked
   const lockedAttempt = await login(
-    "customer2@securevault.local",
+    "customer2@securevault.com",
     "SecureCustomer!2026"
   );
   assert.equal(lockedAttempt.res.status, 423);
@@ -532,7 +532,7 @@ async function main() {
 
   // Confirm customer2 can log in again
   const postUnlockLogin = await login(
-    "customer2@securevault.local",
+    "customer2@securevault.com",
     "SecureCustomer!2026"
   );
   assert.equal(postUnlockLogin.res.status, 200, "Unlocked customer must be able to sign in");
